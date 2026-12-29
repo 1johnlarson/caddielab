@@ -3,6 +3,7 @@ import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard, { scoreCls } from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
 import { bagOf, PENALTY_INFO } from '../lib/types';
+import PuttEntry from '../components/PuttEntry';
 import { distYd, pinZone, pointInPoly, uid } from '../lib/geo';
 import { holeScore, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { DEFAULT_IMAGERY } from '../lib/imagery';
@@ -24,6 +25,9 @@ export default function ReplayView({ course, round, settings, clubDist, patterns
 }) {
   const [hi, setHi] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
+  const [puttDetail, setPuttDetail] = useState(false);
+  const [detailHole, setDetailHole] = useState(-1);
+  if (detailHole !== hi) { setDetailHole(hi); if (puttDetail) setPuttDetail(false); }
   const [undo, setUndo] = useState<Round[]>([]);
   const [showCard, setShowCard] = useState(false);
   const [gv, setGv] = useState(false);
@@ -177,6 +181,12 @@ export default function ReplayView({ course, round, settings, clubDist, patterns
             </ul>
           )}
           {hs.shots.length > 0 && <button className="link" onClick={() => insertAfter(hs.shots.length - 1)}>+ Add a shot before the green</button>}
+          {hs.puttLog?.length || puttDetail ? (
+            <div className="replay-putts">
+              <PuttEntry hs={hs} firstFt={hs.firstPuttFt ?? Math.max(1, Math.round(distYd(hs.greenPos ?? endPos, pin) * 3))} onPatch={(p) => save({ ...p, holed: true })} onHoled={(p) => save({ ...p, holed: true, greenPos: hs.greenPos ?? endPos })} />
+              <button className="link" onClick={() => { setPuttDetail(false); if (hs.puttLog?.length) save({ puttLog: undefined }); }}>Use putt count only</button>
+            </div>
+          ) : (<>
           <div className="putt-row">
             <span>Putts</span>
             <button className="btn sm" aria-label="Remove putt" onClick={() => setPutts((hs.putts ?? 0) - 1)} disabled={!hs.putts}>−</button>
@@ -184,6 +194,8 @@ export default function ReplayView({ course, round, settings, clubDist, patterns
             <button className="btn sm" aria-label="Add putt" onClick={() => setPutts((hs.putts ?? 0) + 1)}>+</button>
             {!!hs.putts && <label className="ft">1st putt <input type="number" min={1} max={150} value={hs.firstPuttFt ?? ''} onChange={(e) => save({ firstPuttFt: Math.max(1, +e.target.value || 1) })} /> ft</label>}
           </div>
+          <button className="link" onClick={() => { setPuttDetail(true); save({ puttLog: undefined, putts: hs.putts || 1, firstPuttFt: hs.firstPuttFt ?? Math.max(1, Math.round(distYd(hs.greenPos ?? endPos, pin) * 3)), greenPos: hs.greenPos ?? endPos }); }}>Record putt by putt</button>
+          </>)}
           {sgList.length > 0 && (
             <div className="cat-sum">{SG_CATS.map((c) => { const v = sgList.filter((x) => x.cat === c); return v.length ? <span key={c}>{c} <b className={v.reduce((a, x) => a + x.sg, 0) >= 0 ? 'pos' : 'neg'}>{sg2(v.reduce((a, x) => a + x.sg, 0))}</b></span> : null; })}</div>
           )}

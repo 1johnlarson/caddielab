@@ -56,6 +56,8 @@ export interface ShotSG {
   startDist: number; // yd (ft for putting)
   endDesc: string;
   strokes: number; // 1 + penalties (putting: number of putts)
+  holed?: boolean; // putting: this putt (or the block's last putt) went in
+  puttIndex?: number; // putt-by-putt entries: 0 = first putt
   sg: number;
   traveledYd?: number;
   provisional?: boolean; // scored against the ball's current spot; final once the next shot is hit
@@ -134,9 +136,14 @@ export function holeSG(hole: Hole, hs: HoleScore, live?: LiveBall): ShotSG[] {
     const cat: SGCat = isTeeShot ? 'OTT' : startDist > 30 ? 'APP' : 'ARG';
     out.push({ shotIndex: i, cat, startLie: s.lie, startDist, endDesc, strokes, sg: eStart - eEnd - strokes, traveledYd: traveled, provisional });
   });
-  if (complete && putts > 0) {
+  const log = hs.puttLog;
+  if (complete && log?.length && log[log.length - 1].leaveFt === 0) {
+    // putt by putt: SG = E(start) − E(leave) − 1; the sum telescopes to E(first putt) − putts, as below
+    log.forEach((p, k) => out.push({ shotIndex: -1, puttIndex: k, cat: 'PUTT', startLie: 'green', startDist: p.ft, endDesc: p.leaveFt ? `${p.leaveFt} ft` : 'holed', strokes: 1, holed: p.leaveFt === 0,
+      sg: expected('green', Math.max(1, p.ft)) - (p.leaveFt ? expected('green', Math.max(1, p.leaveFt)) : 0) - 1 }));
+  } else if (complete && putts > 0) {
     // Sum of per-putt SG telescopes to E(first putt) - number of putts.
-    out.push({ shotIndex: -1, cat: 'PUTT', startLie: 'green', startDist: firstFt, endDesc: 'holed', strokes: putts, sg: expected('green', firstFt) - putts });
+    out.push({ shotIndex: -1, cat: 'PUTT', startLie: 'green', startDist: firstFt, endDesc: 'holed', strokes: putts, holed: putts === 1, sg: expected('green', firstFt) - putts });
   }
   return out;
 }

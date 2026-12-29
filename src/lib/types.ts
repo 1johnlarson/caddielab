@@ -69,6 +69,19 @@ export interface HoleScore {
   greenPos?: LL; // where the approach finished when 'On green' was tapped
   holed: boolean; // true when hole is complete
   manualScore?: number; // quick-score override when no shots tracked
+  /** Putt-by-putt record. When present, `putts` and `firstPuttFt` are kept in step with it. */
+  puttLog?: PuttRec[];
+}
+
+export type Break = 'L' | 'R' | 'S'; // breaks left, right, straight
+export type Slope = 'up' | 'down' | 'flat';
+export interface PuttRec {
+  ft: number; // start distance
+  leaveFt: number; // 0 = holed
+  long?: 'short' | 'long'; // a miss's depth
+  side?: 'left' | 'right'; // a miss's line
+  brk?: Break;
+  slope?: Slope;
 }
 
 export interface Round {

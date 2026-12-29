@@ -23,8 +23,8 @@ export function GoalBar({ settings, onSettings }: { settings: Settings; onSettin
   );
 }
 
-export default function PlayerView({ courses, rounds, settings, onSettings, onCat, header }: {
-  courses: Course[]; rounds: Round[]; settings: Settings; onSettings: (s: Settings) => void; onCat: (c: SGCat) => void; header: React.ReactNode;
+export default function PlayerView({ courses, rounds, settings, onSettings, onCat, onProfile, header }: {
+  courses: Course[]; rounds: Round[]; settings: Settings; onSettings: (s: Settings) => void; onCat: (c: SGCat) => void; onProfile: () => void; header: React.ReactNode;
 }) {
   const goal = settings.goalHcp ?? 10;
   const sc = scopedRounds(courses, rounds, settings.window ?? 10);
@@ -40,6 +40,7 @@ export default function PlayerView({ courses, rounds, settings, onSettings, onCa
       <div className="card-h"><h1>Player</h1></div>
       <GoalBar settings={settings} onSettings={onSettings} />
       {header}
+      {ps && <button className="card nav-card" onClick={onProfile}><span><b>Full stat profile</b><small className="mute">Scoring, tee, approach, short game and putting, each with its sample size{ps.n < 3 ? ` · firms up at 3 rounds (${ps.n} so far)` : ''}</small></span><span aria-hidden>›</span></button>}
 
       {!ps ? <section className="card"><p className="mute">Finish a round to see your player profile.</p></section> : (<>
         <section className="card">

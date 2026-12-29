@@ -7,15 +7,17 @@ import { DivergingBars, DivergingColumns, LineChart, Tile } from '../components/
 import { fmtHcp, roundStory, upAndDown } from '../lib/insights';
 import { weatherLabel } from '../lib/weather';
 import Scorecard from '../components/Scorecard';
+import { roundSummary, type CompareRow } from '../lib/summary';
 
 const f2 = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : '–');
 const toPar = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
 
-export default function RoundAnalytics({ course, round, settings, onBack, onResume, onReplay, onDelete }: {
-  course: Course; round: Round; settings: Settings; onBack: () => void; onResume: () => void; onReplay: () => void; onDelete: () => void;
+export default function RoundAnalytics({ course, round, courses, rounds, settings, onBack, onResume, onReplay, onDelete }: {
+  course: Course; round: Round; courses: Course[]; rounds: Round[]; settings: Settings; onBack: () => void; onResume: () => void; onReplay: () => void; onDelete: () => void;
 }) {
   const rs = roundStats(course, round);
+  const sum = roundSummary(course, round, courses, rounds, settings.goalHcp ?? 10);
   const [table, setTable] = useState(false);
   const u = settings.units;
 
@@ -38,6 +40,31 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
         <button className="icon-btn" onClick={onBack}>‹</button>
         <div><h1>{round.courseName}</h1><div className="mute">{new Date(round.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}{round.finished ? '' : ' · in progress'}</div></div>
       </header>
+
+      {sum && (
+        <section className="card summary">
+          <div className="mute small">Round summary</div>
+          <div className="sum-head">
+            <div><b className="sum-score">{rs.score}</b><span className="mute"> {toPar(rs.toPar)} · {rs.holesPlayed} holes</span></div>
+            {rs.trackedHoles > 0 && <div className="sum-sg"><b className={rs.sgTotal >= 0 ? 'pos' : 'neg'}>{f2(rs.sgTotal)}</b><span className="mute small">SG vs Tour</span></div>}
+          </div>
+          <ol className="takeaways">{sum.takeaways.map((t, i) => <li key={i} className={t.tone}><b>{t.title}</b><span>{t.detail}</span></li>)}</ol>
+          {sum.putting && (
+            <div className="sum-putt">
+              <h3 className="sub-h">Putting</h3>
+              <p>Inside 6 ft <b>{sum.putting.in6.made}/{sum.putting.in6.n}</b> · 6–15 ft <b>{sum.putting.mid.made}/{sum.putting.mid.n}</b> · 15+ ft <b>{sum.putting.long.made}/{sum.putting.long.n}</b>
+                {sum.putting.longestMade > 0 && <> · longest holed <b>{Math.round(sum.putting.longestMade)} ft</b></>}
+                {sum.putting.lagLeave != null && <> · lags left <b>{sum.putting.lagLeave.toFixed(1)} ft</b> on average</>}
+                {sum.putting.short + sum.putting.longMiss > 0 && <> · misses: {sum.putting.short} short, {sum.putting.longMiss} long</>}
+                {sum.putting.left + sum.putting.right > 0 && <>, {sum.putting.left} left, {sum.putting.right} right</>}.</p>
+            </div>
+          )}
+          <h3 className="sub-h">{sum.vsUsual ? `Today vs your last ${sum.nHist} rounds` : 'Today'}</h3>
+          <table className="data cmp"><thead><tr><th></th><th>Today</th>{sum.vsUsual && <><th>Usual</th><th></th></>}</tr></thead>
+            <tbody>{sum.compare.filter((r) => r.today != null).map((r) => <CmpRow key={r.label} r={r} showAvg={sum.vsUsual} />)}</tbody></table>
+          {!sum.vsUsual && <p className="mute small">Comparison with your usual game appears once you've finished 2 earlier rounds.</p>}
+        </section>
+      )}
 
       {rs.holesPlayed > 0 && (
         <section className="card story">
@@ -143,7 +170,7 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
             <table className="data">
               <thead><tr><th>Hole</th><th>Club</th><th>From</th><th>To</th><th>Cat</th><th>SG</th></tr></thead>
               <tbody>{shots.map((s, i) => (
-                <tr key={i}><td>{s.hole}</td><td>{s.club}{s.shotIndex < 0 ? ` ×${s.strokes}` : ''}</td>
+                <tr key={i}><td>{s.hole}</td><td>{s.club}{s.shotIndex < 0 && s.strokes > 1 ? ` ×${s.strokes}` : ''}</td>
                   <td>{s.startLie} {s.startLie === 'green' ? `${Math.round(s.startDist)}ft` : `${fmtDist(s.startDist, u)}${u}`}</td>
                   <td>{s.penalty ? `${PENALTY_INFO[s.penalty].label} → ` : ''}{s.endDesc}</td><td>{s.cat}</td>
                   <td className={s.sg >= 0 ? 'pos' : 'neg'}>{f2(s.sg)}</td></tr>
@@ -159,5 +186,17 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
         <button className="btn danger" onClick={() => { if (confirm('Delete this round?')) onDelete(); }}>Delete</button>
       </div>
     </div>
+  );
+}
+
+function CmpRow({ r, showAvg }: { r: CompareRow; showAvg: boolean }) {
+  const f = (v: number | null) => (v == null ? '–' : r.fmt === 'pct' ? `${Math.round(v * 100)}%` : r.fmt === 'sg' ? f2(v) : v.toFixed(1));
+  const d = r.today != null && r.avg != null ? r.today - r.avg : null;
+  const good = d != null && (r.higherBetter ? d > 0 : d < 0);
+  const tiny = d == null || Math.abs(d) < (r.fmt === 'pct' ? 0.03 : 0.2);
+  return (
+    <tr><td>{r.label}</td><td><b>{f(r.today)}</b></td>
+      {showAvg && <><td className="mute">{f(r.avg)}</td><td className={tiny ? 'mute' : good ? 'pos' : 'neg'}>{d == null ? '' : tiny ? 'same' : `${good ? '▲' : '▼'} ${r.fmt === 'pct' ? `${Math.abs(Math.round(d * 100))} pts` : Math.abs(d).toFixed(1)}`}</td></>}
+    </tr>
   );
 }

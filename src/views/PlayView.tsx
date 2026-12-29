@@ -3,6 +3,7 @@ import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
 import { bagOf, PENALTY_INFO } from '../lib/types';
+import PuttEntry from '../components/PuttEntry';
 import { bearing, destination, distYd, fmtDist, frontBack, pinZone, pointInPoly, uid } from '../lib/geo';
 import { fetchElevations, fetchWeather, playsLike, weatherLabel } from '../lib/weather';
 import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar } from '../lib/sg';
@@ -186,6 +187,11 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
     setHole({ putts: hs.putts ?? 2, firstPuttFt: hs.firstPuttFt ?? (ft < 150 ? ft : 20), greenPos: ball });
     setPanel(null); setGreenView(true);
   };
+  const holeOutWith = (p: Partial<HoleScore>) => {
+    setHole({ ...p, holed: true }); setHint(null);
+    if (hi < course.holes.length - 1) setHi(hi + 1); else setPanel('card');
+  };
+  const puttFirstFt = hs.firstPuttFt ?? Math.max(1, Math.round(distYd(hs.greenPos ?? ball, pin) * 3));
   const holeOut = (chipIn = false) => {
     setHole(chipIn ? { holed: true, putts: 0, firstPuttFt: null } : { holed: true, putts: hs.putts ?? 0 });
     setHint(null);
@@ -197,7 +203,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   // in the green close-up, moving the ball marks where the first putt starts
   const moveBall = (p: LL) => {
     setBall(p);
-    if (greenView && hs.putts != null && !hs.holed) setHole({ greenPos: p, firstPuttFt: Math.max(1, Math.round(distYd(p, pin) * 3)) });
+    if (greenView && hs.putts != null && !hs.holed && !hs.puttLog?.length) setHole({ greenPos: p, firstPuttFt: Math.max(1, Math.round(distYd(p, pin) * 3)) });
   };
   const onTap = (p: LL) => {
     if (greenView) { moveBall(p); return; }
@@ -341,11 +347,9 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
               : <button className="btn primary dock-main" onClick={() => setPanel('menu')}>End round</button>}
           </div>
         ) : hs.putts != null || lie === 'green' ? (
-          <div className="dock-actions">
-            <div className="dock-putts" role="group" aria-label="Putts">
-              <small>Putts</small>{[1, 2, 3, 4].map((n) => <button key={n} className={hs.putts === n ? 'sel' : ''} onClick={() => setHole({ putts: n, ...(hs.firstPuttFt == null ? { firstPuttFt: Math.max(1, Math.round(distYd(ball, pin) * 3)), greenPos: ball } : {}) })}>{n}</button>)}
-            </div>
-            <button className="btn primary dock-main" disabled={hs.putts == null || !hs.shots.length} onClick={() => holeOut()}>Hole out</button>
+          <div className="dock-actions col">
+            <PuttEntry compact hs={hs} firstFt={puttFirstFt} onPatch={(p) => setHole({ ...p, ...(hs.greenPos ? {} : { greenPos: ball }) })} onHoled={holeOutWith} />
+            {!hs.puttLog?.length && <button className="pe-more" onClick={() => setPanel('putt')}>Or just enter the number of putts</button>}
           </div>
         ) : (
           <div className="dock-actions">
@@ -459,17 +463,20 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
           <div className="sheet-body">
             {!hs.shots.length ? <p className="mute">Record your shots to the green first, or use quick score.</p> : (
               <>
+                <h3 className="sub-h">Putt by putt</h3>
+                <PuttEntry hs={hs} firstFt={puttFirstFt} onPatch={setHole} onHoled={holeOutWith} />
+                <h3 className="sub-h">Or just the count</h3>
                 <div className="putt-row">
                   <label>Putts</label>
-                  {[1, 2, 3, 4].map((n) => <button key={n} className={`pill big ${hs.putts === n ? 'sel' : ''}`} onClick={() => setHole({ putts: n })}>{n}</button>)}
+                  {[1, 2, 3, 4].map((n) => <button key={n} className={`pill big ${hs.putts === n && !hs.puttLog?.length ? 'sel' : ''}`} onClick={() => setHole({ putts: n, puttLog: undefined, firstPuttFt: hs.firstPuttFt ?? puttFirstFt })}>{n}</button>)}
                 </div>
-                <div className="putt-row">
+                {!hs.puttLog?.length && <div className="putt-row">
                   <label>1st putt</label>
                   <input type="range" min={1} max={90} value={hs.firstPuttFt ?? 20} onChange={(e) => setHole({ firstPuttFt: +e.target.value })} />
                   <b>{hs.firstPuttFt ?? 20} ft</b>
-                </div>
+                </div>}
                 <div className="act-row">
-                  <button className="btn primary" disabled={hs.putts == null} onClick={() => holeOut()}>Hole out · {hs.shots.length + hs.shots.filter((s) => s.penalty).length + (hs.putts ?? 0)}</button>
+                  <button className="btn primary" disabled={hs.putts == null || (!!hs.puttLog?.length && hs.puttLog[hs.puttLog.length - 1].leaveFt > 0)} onClick={() => holeOut()}>Hole out · {hs.shots.length + hs.shots.filter((s) => s.penalty).length + (hs.putts ?? 0)}</button>
                 </div>
               </>
             )}

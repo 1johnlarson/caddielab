@@ -9,6 +9,7 @@ import PlayView from './views/PlayView';
 import RoundAnalytics from './views/RoundAnalytics';
 import CoursesView from './views/CoursesView';
 import PlayerView, { CategoryView } from './views/PlayerView';
+import ProfileView from './views/ProfileView';
 import ClubsView from './views/ClubsView';
 import ReplayView from './views/ReplayView';
 import { demoCourse, demoFeatures } from './lib/demo';
@@ -27,6 +28,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(data.activeRoundId ? 'play' : 'player');
   const [viewRound, setViewRound] = useState<string | null>(null);
   const [cat, setCat] = useState<SGCat | null>(null);
+  const [profile, setProfile] = useState(false);
   const [replay, setReplay] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -93,7 +95,7 @@ export default function App() {
 
   let body;
   if (tab === 'activity' && rv && rvCourse) {
-    body = <RoundAnalytics course={rvCourse} round={rv} settings={data.settings} onBack={() => setViewRound(null)} onReplay={() => setReplay(rv.id)}
+    body = <RoundAnalytics course={rvCourse} round={rv} courses={data.courses} rounds={data.rounds} settings={data.settings} onBack={() => setViewRound(null)} onReplay={() => setReplay(rv.id)}
       onResume={() => { setData((d) => ({ ...d, activeRoundId: rv.id })); setTab('play'); }}
       onDelete={() => { setData((d) => ({ ...d, rounds: d.rounds.filter((x) => x.id !== rv.id), activeRoundId: d.activeRoundId === rv.id ? null : d.activeRoundId })); setViewRound(null); }} />;
   } else if (tab === 'activity') {
@@ -140,12 +142,14 @@ export default function App() {
       onPlay={startRound} />;
   } else if (tab === 'play') {
     body = <div className="page"><h1>Play</h1>{startCard}</div>;
+  } else if (profile) {
+    body = <ProfileView courses={data.courses} rounds={data.rounds} settings={data.settings} onBack={() => setProfile(false)} />;
   } else if (cat) {
     body = <CategoryView cat={cat} courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} onCat={setCat} onBack={() => setCat(null)} />;
   } else {
     body = (
       <>
-        <PlayerView courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} onCat={setCat} header={startCard} />
+        <PlayerView courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} onCat={setCat} onProfile={() => setProfile(true)} header={startCard} />
         <div className="page" style={{ paddingTop: 0 }}>
           <section className="card">
             <h2>Settings</h2>
@@ -169,7 +173,7 @@ export default function App() {
       <main>{body}</main>
       <nav className="tabbar">
         {([['player', '◉', 'Player'], ['clubs', '⚲', 'Clubs'], ['courses', '⚑', 'Courses'], ['activity', '▤', 'Activity'], ['play', '⛳', active ? 'Resume' : 'Start round']] as [Tab, string, string][]).map(([t, i, l]) => (
-          <button key={t} className={`${tab === t ? 'on' : ''} ${t === 'play' ? 'play-tab' : ''}`} onClick={() => { setTab(t); if (t !== 'activity') setViewRound(null); if (t !== 'player') setCat(null); }}><span>{i}</span>{l}</button>
+          <button key={t} className={`${tab === t ? 'on' : ''} ${t === 'play' ? 'play-tab' : ''}`} onClick={() => { setTab(t); if (t !== 'activity') setViewRound(null); if (t !== 'player') { setCat(null); setProfile(false); } }}><span>{i}</span>{l}</button>
         ))}
       </nav>
     </div>

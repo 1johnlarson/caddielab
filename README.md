@@ -88,3 +88,13 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 - `src/components/HoleMap.tsx`: the interactive map
 - `src/views/PlayView.tsx`: the in-round screen
 - `src/views/RoundAnalytics.tsx`, `src/views/StatsView.tsx`: analytics
+
+## Putting, stat profile and round summary
+
+**Putt by putt.** On the green the dock asks, for each putt: its distance (the first comes from where you marked the ball; after that it's the last putt's leave), then **Holed** or **Missed → how far it finished** (1–20+ ft). After a miss you can tap short/long and left/right; break and slope are optional. Each putt gets its own strokes gained: E(start) − E(leave) − 1. These add up to the same hole total as the old count-only entry, so mixing the two kinds of hole is fine. "Or just enter the number of putts" keeps the quick way. In Replay, any hole can be re-entered putt by putt.
+
+**Stat profile** (Player → Full stat profile). Scoring, tee, approach, short game and putting, over your last N finished rounds. Every rate shows k/n and a 95% range (Wilson interval); every average shows its spread. A percentage only appears once it rests on enough tries (10 for most rates, 8 per putting distance band). The profile is labelled Provisional from 3 rounds, Established from 5 and Solid from 10.
+
+**Round summary** (top of each round report). Up to three takeaways: the category that gained most and the one that lost most compared with your usual (or with your goal handicap until you have 2 earlier rounds), each with the evidence, plus the costliest hole and its worst shot. After that come a putting line and a today-vs-usual table.
+
+**Approximate:** Tour make rates are derived from the strokes-gained table (≈77% at 5 ft, 40% at 10 ft, 15–18% at 20 ft), not taken from a published make-rate table. The Tour reference ticks for fairways (60%), GIR (67%), up-and-down (60%) and sand saves (50%) are round numbers close to typical PGA Tour averages.

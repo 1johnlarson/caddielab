@@ -21,6 +21,7 @@ export interface ShotRec {
   lateral?: number; // yd, + = right of aim
   endLie?: Lie | 'holed';
   teeShot: boolean;
+  holed?: boolean; // putting: made
 }
 
 /** Where a full shot finished: next shot, the spot tapped "On green", or the hole. */
@@ -41,7 +42,7 @@ export function shotTable(courses: Course[], rounds: Round[]): ShotRec[] {
       const pin = pinOf(h, hs);
       for (const x of holeSG(h, hs)) {
         const base = { roundId: r.id, date: r.date, courseName: r.courseName, hole: h.number, holeIdx: hi, par: h.par, cat: x.cat, start: x.startDist, sg: x.sg, strokes: x.strokes };
-        if (x.shotIndex < 0) { out.push({ ...base, shotIndex: -1, club: 'Putter', lie: 'green', endLie: 'holed', teeShot: false }); continue; }
+        if (x.shotIndex < 0) { out.push({ ...base, shotIndex: -1, club: 'Putter', lie: 'green', endLie: 'holed', teeShot: false, holed: x.holed }); continue; }
         const s = hs.shots[x.shotIndex];
         const teeShot = x.shotIndex === 0;
         const end = endOf(hs, x.shotIndex, pin);
@@ -199,7 +200,7 @@ export interface Highlight { icon: string; label: string; where: string; value: 
 
 export function highlights(sc: Scoped[], shots: ShotRec[]): Highlight[] {
   const out: Highlight[] = [];
-  const holed = shots.filter((s) => s.cat === 'PUTT' && s.strokes === 1).sort((a, b) => b.start - a.start)[0];
+  const holed = shots.filter((s) => s.cat === 'PUTT' && s.holed).sort((a, b) => b.start - a.start)[0];
   if (holed) out.push({ icon: '⛳', label: 'Longest putt made', where: holed.courseName, value: `${Math.round(holed.start)} ft` });
   const drive = shots.filter((s) => s.teeShot && s.club === 'Dr' && s.traveled).sort((a, b) => b.traveled! - a.traveled!)[0];
   if (drive) out.push({ icon: '➶', label: 'Longest drive', where: drive.courseName, value: `${Math.round(drive.traveled!)} yd` });
