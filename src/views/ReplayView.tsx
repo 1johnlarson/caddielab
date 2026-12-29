@@ -6,6 +6,7 @@ import { CLUBS, PENALTY_INFO } from '../lib/types';
 import { distYd, pinZone, pointInPoly, uid } from '../lib/geo';
 import { holeScore, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { DEFAULT_IMAGERY } from '../lib/imagery';
+import { buildSGMap } from '../lib/sgmap';
 
 const LIES: Lie[] = ['tee', 'fairway', 'rough', 'sand', 'recovery', 'green'];
 const mid = (a: LL, b: LL): LL => ({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 });
@@ -24,6 +25,7 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
   const [undo, setUndo] = useState<Round[]>([]);
   const [showCard, setShowCard] = useState(false);
   const [gv, setGv] = useState(false);
+  const [sgMode, setSgMode] = useState<'off' | 'aim' | 'land'>('off');
   const hole = course.holes[hi];
   const hs = round.holes[hi];
   const pin = pinOf(hole, hs);
@@ -76,6 +78,9 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
   }, [hs, endPos.lat, endPos.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const s = sel != null ? hs.shots[sel] : null;
+  const sgMap = useMemo(() => (s && sgMode !== 'off' && !gv && s.lie !== 'green'
+    ? buildSGMap(course, hole, s.pos, s.lie, pin, { mode: sgMode, reachYd: s.lie === 'tee' && hole.par > 3 ? 270 : 240 }) : null),
+  [s?.pos.lat, s?.pos.lng, s?.lie, sgMode, gv, pin.lat, pin.lng, hole, course]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalHole = sgList.reduce((a, x) => a + x.sg, 0);
 
   return (
@@ -85,7 +90,16 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
         onBall={(p) => { if (gv && hs.putts) moveGreenPos(p); }} onTarget={() => {}} onPin={(p) => save({ pin: p, ...(hs.greenPos && hs.putts ? { firstPuttFt: Math.max(1, Math.round(distYd(hs.greenPos, p) * 3)) } : {}) })}
         onTap={(p) => { if (sel != null && !gv) moveShot(sel, p); else if (hs.putts) moveGreenPos(p); }}
         replay={{ selected: sel, onShotMove: moveShot, onShotPick: setSel }}
-        greenView={gv ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} />
+        greenView={gv ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} sgMap={sgMap} />
+      {sgMap && sel != null && (
+        <aside className="sgmap-card" aria-label="Strokes gained map" style={{ top: 'calc(env(safe-area-inset-top) + 140px)' }}>
+          <div className="seg">{(['aim', 'land'] as const).map((m) => <button key={m} className={sgMode === m ? 'on' : ''} onClick={() => setSgMode(m)}>{m === 'aim' ? 'Aim' : 'Landing'}</button>)}</div>
+          <div className="grad" /><div className="ends"><span>worse</span><span>typical</span><span>better</span></div>
+          <div>Shot {sel + 1} result: <b className={(sgBy.get(sel)?.sg ?? 0) >= 0 ? 'pos' : 'neg'}>{sgBy.get(sel) ? sg2(sgBy.get(sel)!.sg) : '–'}</b></div>
+          {sgMap.best && <div>★ Best aim from here: <b className={sgMap.best.sg >= 0 ? 'pos' : 'neg'}>{sg2(sgMap.best.sg)}</b> avg</div>}
+          <details><summary>How to read this</summary><div className="fine">{sgMode === 'aim' ? 'Aim value = average over a typical miss pattern. A good result from a poor aim was partly luck.' : 'Value of finishing in each spot, from where this shot was played.'}</div></details>
+        </aside>
+      )}
       {gv && (() => {
         const z = pinZone(hs.shots[hs.shots.length - 1]?.pos ?? hole.tee, pin, hole.greenPoly);
         return (
@@ -122,7 +136,8 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
         </>) : s && sel != null ? (
           <div className="replay-edit">
             <div className="card-h"><h2>Shot {sel + 1}{sgBy.get(sel) && <span className={`sg ${sgBy.get(sel)!.sg >= 0 ? 'pos' : 'neg'}`}> {sg2(sgBy.get(sel)!.sg)}</span>}</h2>
-              <button className="btn sm" onClick={() => setSel(null)}>Done</button></div>
+              <div className="row"><button className={`btn sm ${sgMode !== 'off' ? 'on' : ''}`} onClick={() => setSgMode(sgMode === 'off' ? 'aim' : 'off')}>◐ SG map</button>
+              <button className="btn sm" onClick={() => setSel(null)}>Done</button></div></div>
             {sgBy.get(sel) && <p className="mute small">{s.lie} {Math.round(sgBy.get(sel)!.startDist)} yd → {sgBy.get(sel)!.endDesc}{sgBy.get(sel)!.traveledYd ? ` · went ${Math.round(sgBy.get(sel)!.traveledYd!)} yd` : ''} · {SG_LABEL[sgBy.get(sel)!.cat]}</p>}
             <label className="row">Club
               <select value={s.club} onChange={(e) => patchShot(sel, { club: e.target.value as Club })}>{CLUBS.map((c) => <option key={c}>{c}</option>)}</select></label>

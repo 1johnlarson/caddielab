@@ -8,6 +8,7 @@ import { fetchElevations, fetchWeather, playsLike, weatherLabel } from '../lib/w
 import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar } from '../lib/sg';
 import { DEFAULT_IMAGERY, findCaptures, imageryLabel, type Capture, type ImagerySpec } from '../lib/imagery';
 import { suggestClub, type ClubDist } from '../lib/clubs';
+import { buildSGMap } from '../lib/sgmap';
 
 interface Props {
   course: Course;
@@ -50,6 +51,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   const [hint, setHint] = useState<string | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null);
   const [greenView, setGreenView] = useState(false);
+  const [sgMode, setSgMode] = useState<'off' | 'aim' | 'land'>('off');
 
   // reset per hole
   useEffect(() => {
@@ -142,6 +144,11 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
     return 'fairway';
   };
   const lie = lieOverride ?? autoLie(ball);
+  // strokes-gained map for the next shot (rounded ball position so dragging doesn't recompute every pixel)
+  const bKey = `${ball.lat.toFixed(5)},${ball.lng.toFixed(5)}`;
+  const sgMap = useMemo(() => (sgMode === 'off' || greenView || lie === 'green' ? null
+    : buildSGMap(course, hole, ball, lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10 })), // eslint-disable-line react-hooks/exhaustive-deps
+  [sgMode, greenView, bKey, lie, pin.lat, pin.lng, hole, course]);
   const club = clubOverride ?? suggested;
   const onGreen = lie === 'green' || distYd(ball, pin) < 8;
 
@@ -211,7 +218,18 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
       <HoleMap course={course} hole={hole} ball={ball} target={target} pin={pin} shots={hs.shots} labels={labels}
         showHazards={settings.showHazards} gpsActive={gps} imagery={imagery}
         onBall={moveBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap}
-        greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} />
+        greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} sgMap={sgMap} />
+      {sgMode !== 'off' && !greenView && (
+        <aside className="sgmap-card" aria-label="Strokes gained map">
+          <div className="seg">{(['aim', 'land'] as const).map((m) => <button key={m} className={sgMode === m ? 'on' : ''} onClick={() => setSgMode(m)}>{m === 'aim' ? 'Aim' : 'Landing'}</button>)}</div>
+          <div className="grad" /><div className="ends"><span>worse</span><span>typical</span><span>better</span></div>
+          {!sgMap ? <span>On the green: use the green view.</span> : sgMode === 'aim' ? (<>
+            <div>Aim at target: <b className={sgMap.aimAt!(target) >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.aimAt!(target))}</b> avg</div>
+            {sgMap.best && <div>★ Best aim: <b className={sgMap.best.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.best.sg)}</b> avg · {Math.round(distYd(ball, sgMap.best.at))} {u === 'm' ? 'yd' : 'yd'} out</div>}
+            <details><summary>How to read this</summary><div className="fine">Colours: ±0.3 strokes vs a typical spot in reach (full blue = 0.3 better). Numbers are SG vs Tour, averaged over a typical miss pattern. Drag the target to compare.</div></details>
+          </>) : <details><summary>How to read this</summary><div className="fine">What a ball finishing in each spot gains vs Tour, from where you are. Rough, trees and water come from the course outlines.</div></details>}
+        </aside>
+      )}
 
       {/* top bar */}
       <header className="play-top">
@@ -239,6 +257,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
         </button>
         <button className={`chip ${gps ? 'on' : ''}`} onClick={() => setGps(!gps)}>◎ GPS {gps ? 'on' : 'off'}</button>
         <button className={`chip ${panel === 'img' ? 'on' : ''}`} onClick={() => setPanel(panel === 'img' ? 'shots' : 'img')}>🛰 {imageryLabel(imagery)}</button>
+        <button className={`chip ${sgMode !== 'off' ? 'on' : ''}`} onClick={() => setSgMode(sgMode === 'off' ? 'aim' : 'off')}>◐ SG map</button>
         <button className={`chip ${greenView ? 'on' : ''}`} onClick={() => setGreenView(!greenView)}>⛳ Green{greenView ? ' · back to hole' : ''}</button>
         <button className={`chip ${tapMode === 'ball' ? 'on warn' : ''}`} onClick={() => setTapMode(tapMode === 'ball' ? 'target' : 'ball')}>
           Tap: {tapMode === 'ball' ? 'ball' : 'target'}

@@ -3,6 +3,7 @@ import L from '../lib/leaflet';
 import type { Course, Hole, LL, Shot } from '../lib/types';
 import { bearing, destination, distYd, frontBack } from '../lib/geo';
 import { imageryLayer, type ImagerySpec } from '../lib/imagery';
+import type { SGMap } from '../lib/sgmap';
 
 export interface MapLabel { at: LL; html: string; cls?: string }
 
@@ -24,6 +25,8 @@ interface Props {
   /** Replay mode: shot markers are draggable, no aiming target or measuring line. */
   /** Green close-up: frame the green with `from` at the bottom, draw distance rings round the pin. */
   greenView?: { from: LL } | null;
+  /** Strokes-gained heat map for the next shot. */
+  sgMap?: SGMap | null;
   replay?: { selected: number | null; onShotMove: (i: number, p: LL) => void; onShotPick: (i: number) => void };
 }
 
@@ -36,7 +39,7 @@ const plain = (p: L.LatLng): LL => ({ lat: p.lat, lng: p.lng });
 export default function HoleMap(p: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
-  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; gv: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
+  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; gv: L.LayerGroup; heat: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
   const tiles = useRef<L.TileLayer | null>(null);
   const cb = useRef(p);
   cb.current = p;
@@ -48,6 +51,7 @@ export default function HoleMap(p: Props) {
       bearing: 0, maxZoom: 21, zoomSnap: 0.1, zoomDelta: 0.5, center: ll(cb.current.hole.tee), zoom: 16,
     } as L.MapOptions);
     const feat = L.layerGroup().addTo(m);
+    const heat = L.layerGroup().addTo(m);
     const dyn = L.layerGroup().addTo(m);
     const gv = L.layerGroup().addTo(m);
     const mk = (cls: string, html: string, size: number, z: number, cbName: 'onBall' | 'onTarget' | 'onPin') => {
@@ -56,7 +60,7 @@ export default function HoleMap(p: Props) {
       return k;
     };
     layers.current = {
-      feat, dyn, gv,
+      feat, dyn, gv, heat,
       pin: mk('mk-pin', '⛳', 30, 300, 'onPin'),
       target: mk('mk-target', '', 34, 500, 'onTarget'),
       ball: mk('mk-ball', '', 20, 400, 'onBall'),
@@ -107,6 +111,24 @@ export default function HoleMap(p: Props) {
     m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, p.replay ? 150 : 120], paddingBottomRight: [p.replay ? 30 : 100, sheetH + 24], animate: false, maxZoom: 19 });
   }, [p.hole, gvOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // strokes-gained heat map: blue = better than your typical option from here, red = worse
+  useEffect(() => {
+    const g = layers.current?.heat; if (!g) return;
+    g.clearLayers();
+    const sm = p.sgMap; if (!sm) return;
+    const renderer = L.canvas({ padding: 0.3 });
+    const h = sm.step / 2 / 1.0936;
+    const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(',')})`;
+    const POS = [51, 140, 237], NEG = [235, 98, 99], MID = [138, 138, 138];
+    for (const c of sm.cells) {
+      const t = Math.max(-1, Math.min(1, (c.sg - sm.ref) / 0.3));
+      const col = t >= 0 ? mix(MID, POS, t) : mix(MID, NEG, -t);
+      const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => destination(destination(c.c, sm.up, a * h), sm.up + 90, b * h));
+      L.polygon(q.map(ll), { renderer, stroke: false, fillColor: col, fillOpacity: 0.22 + 0.43 * Math.abs(t), interactive: false }).addTo(g);
+    }
+    if (sm.best) L.marker(ll(sm.best.at), { icon: icon('mk-best', '★', 28), interactive: false, zIndexOffset: 200 }).addTo(g);
+  }, [p.sgMap]);
+
   // green close-up overlay: rings at 5/10/20/30 ft, ball-to-pin putt line, front/back edges
   useEffect(() => {
     const g = layers.current?.gv; if (!g) return;
@@ -140,6 +162,7 @@ export default function HoleMap(p: Props) {
     const f = p.course.features;
     if (p.hole.greenPoly) L.polygon(p.hole.greenPoly.map(ll), { color: '#7CFC9A', weight: 1.5, fillOpacity: 0.12, interactive: false }).addTo(g);
     if (!p.showHazards || !f) return;
+    f.fairways.forEach((x) => L.polygon(x.map(ll), { color: '#c8f5a0', weight: 1, opacity: 0.5, fill: false, interactive: false }).addTo(g));
     f.bunkers.forEach((x) => L.polygon(x.map(ll), { color: '#f1e3b0', weight: 1, fillOpacity: 0.15, interactive: false }).addTo(g));
     f.water.forEach((x) => L.polygon(x.map(ll), { color: '#58b6ff', weight: 1, fillOpacity: 0.15, interactive: false }).addTo(g));
   }, [p.course, p.hole, p.showHazards]);

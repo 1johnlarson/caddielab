@@ -29,6 +29,14 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 - Live per-shot and per-hole strokes gained; scorecard with birdie/bogey markings, FIR, GIR, penalties
 - Quick-score mode for holes you don't want to track shot by shot
 
+**Strokes-gained map ("◐ SG map")**
+- Shades the hole ahead by how good each spot is for your next shot: blue = better than your typical option from here, red = worse. ★ marks the best aim point in reach
+- *Aim* mode averages over a typical miss pattern (about ±7.5% of the distance sideways, ±6% long/short), so a spot next to water scores worse as an aim point than as a landing spot. *Landing* mode shows each spot on its own
+- Lies come from the course outlines (green, bunkers, water, fairway; rough elsewhere; "trees/recovery" more than 45 yd off the hole's centre line). Water = 1 penalty stroke and a drop in the rough
+- Works in round replay too: pick a shot to see the map from where it was played, next to what the shot actually gained
+
+**Green close-up**: the green with 5/10/20/30 ft rings round the pin, front/back distances, pin position, and putt distance
+
 **Player (dashboard)**
 - Goal handicap and analysis window (last 5 / 10 / 20 / all rounds)
 - Scoring average, trend, and strokes per round away from your goal
@@ -59,6 +67,7 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 | Elevation | Open-Meteo elevation API (Copernicus GLO-90 DEM) |
 
 ## What is approximate (read this)
+- **SG map** inherits every limit of the outlines (OpenStreetMap coverage varies; the demo course's fairways, bunkers and water are made up) and of the miss-pattern model, which is a generic mid-handicap pattern, not yours yet.
 - **Handicap grades and goal benchmarks** use an approximate model: strokes lost to Tour per 18 ≈ handicap + 3, split 25/40/17/18 % across driving, approach, short game, putting. Treat a grade as ±3 handicap.
 - **SG baseline**: approximate PGA Tour expected-strokes values after Mark Broadie's published tables, typed in from memory of those tables. They are not an official dataset. Treat SG to about ±0.05 per shot. Amateur SG vs Tour is negative by design. The *category split* is the useful signal.
 - **Plays-like**: rules of thumb, not ball-flight physics. +1 yd per yd of rise; +1%/mph headwind and −0.5%/mph tailwind; −1% per 10 °F above 70 °F.

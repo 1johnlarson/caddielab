@@ -262,3 +262,12 @@ table.data td { padding: 6px; border-bottom: 1px solid var(--line); }
 .gv-panel b.big { font-size: 28px; font-weight: 800; }
 .gv-panel { width: 118px; } .gv-panel span { display: block; }
 .gv-panel .tour { border-top: 1px solid #fff2; margin-top: 4px; padding-top: 4px; }
+/* strokes-gained map */
+.mk-best { color: #fff; font-size: 22px; text-shadow: 0 0 3px #000, 0 0 8px #338ced; }
+.sgmap-card { position: absolute; z-index: 1000; left: 10px; top: calc(env(safe-area-inset-top) + 100px); width: 190px; background: #000c; backdrop-filter: blur(6px); border-radius: 12px; padding: 8px 10px; font-size: 11px; color: var(--text-2); line-height: 1.4; }
+.sgmap-card b { color: var(--text); }
+.sgmap-card .grad { height: 8px; border-radius: 4px; margin: 4px 0 2px; background: linear-gradient(90deg, #eb6263, #8a8a8a, #338ced); }
+.sgmap-card .ends { display: flex; justify-content: space-between; font-size: 10px; }
+.sgmap-card .seg { margin: 4px 0; } .sgmap-card .seg button { padding: 3px 8px; font-size: 11px; }
+.sgmap-card { width: 168px; }
+.sgmap-card details summary { cursor: pointer; color: var(--accent); font-size: 10px; margin-top: 3px; }

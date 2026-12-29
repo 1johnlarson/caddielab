@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppData, newRound } from './lib/store';
 import type { Course, Round, Settings } from './lib/types';
 import { roundStats, SG_CATS, type SGCat } from './lib/sg';
@@ -10,7 +10,7 @@ import CoursesView from './views/CoursesView';
 import PlayerView, { CategoryView } from './views/PlayerView';
 import ClubsView from './views/ClubsView';
 import ReplayView from './views/ReplayView';
-import { demoCourse } from './lib/demo';
+import { demoCourse, demoFeatures } from './lib/demo';
 import './App.css';
 
 type Tab = 'player' | 'clubs' | 'courses' | 'activity' | 'play';
@@ -19,6 +19,10 @@ const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : 'â€
 
 export default function App() {
   const [data, setData] = useAppData();
+  useEffect(() => { // older demo courses were saved without fairway/bunker/water outlines
+    if (data.courses.some((c) => c.source === 'demo' && !c.features))
+      setData((d) => ({ ...d, courses: d.courses.map((c) => (c.source === 'demo' && !c.features ? { ...c, features: demoFeatures(c.holes) } : c)) }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [tab, setTab] = useState<Tab>(data.activeRoundId ? 'play' : 'player');
   const [viewRound, setViewRound] = useState<string | null>(null);
   const [cat, setCat] = useState<SGCat | null>(null);
