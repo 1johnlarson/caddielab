@@ -1,0 +1,93 @@
+export type LL = { lat: number; lng: number };
+
+export type Lie = 'tee' | 'fairway' | 'rough' | 'sand' | 'recovery' | 'green';
+export type Penalty = 'OB' | 'water' | 'unplayable' | 'lost';
+
+export const PENALTY_INFO: Record<Penalty, { label: string; strokeAndDistance: boolean }> = {
+  OB: { label: 'Out of bounds', strokeAndDistance: true },
+  lost: { label: 'Lost ball', strokeAndDistance: true },
+  water: { label: 'Penalty area', strokeAndDistance: false },
+  unplayable: { label: 'Unplayable', strokeAndDistance: false },
+};
+
+export const CLUBS = ['Dr', '3W', '5W', 'Hy', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] as const;
+export type Club = (typeof CLUBS)[number];
+
+/** Rough default carry+roll in yards, used until the player has their own history. */
+export const DEFAULT_CLUB_YDS: Record<Club, number> = {
+  Dr: 235, '3W': 215, '5W': 200, Hy: 190, '4i': 180, '5i': 170, '6i': 160, '7i': 150,
+  '8i': 140, '9i': 130, PW: 118, GW: 105, SW: 90, LW: 70,
+};
+
+export type Poly = LL[];
+
+export interface Hole {
+  number: number;
+  par: number;
+  handicap?: number;
+  tee: LL;
+  green: LL; // green center / default pin
+  path?: LL[]; // OSM hole centerline (tee -> green), optional
+  greenPoly?: Poly;
+}
+
+export interface CourseFeatures {
+  fairways: Poly[];
+  bunkers: Poly[];
+  water: Poly[];
+  greens: Poly[];
+}
+
+export interface Course {
+  id: string;
+  name: string;
+  source: 'osm' | 'manual' | 'demo';
+  center: LL;
+  holes: Hole[];
+  features?: CourseFeatures;
+}
+
+/** A full (non-putt) stroke, recorded where the ball was struck. */
+export interface Shot {
+  id: string;
+  pos: LL;
+  club: Club;
+  lie: Lie;
+  penalty?: Penalty;
+}
+
+export interface HoleScore {
+  shots: Shot[];
+  putts: number | null; // null = not entered yet
+  firstPuttFt: number | null;
+  pin?: LL; // today's pin (defaults to green center)
+  holed: boolean; // true when hole is complete
+  manualScore?: number; // quick-score override when no shots tracked
+}
+
+export interface Round {
+  id: string;
+  courseId: string;
+  courseName: string;
+  date: string; // ISO
+  holes: HoleScore[]; // index = hole index in course
+  finished: boolean;
+  weather?: WeatherNow;
+}
+
+export interface WeatherNow {
+  tempF: number;
+  windMph: number;
+  gustMph: number;
+  windFromDeg: number;
+  humidity: number;
+  code: number;
+  fetchedAt: string;
+}
+
+export interface Settings {
+  units: 'yd' | 'm';
+  elevation: boolean;
+  weatherAdj: boolean;
+  showHazards: boolean;
+}
