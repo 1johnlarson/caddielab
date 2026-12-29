@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard, { scoreCls } from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
-import { CLUBS, PENALTY_INFO } from '../lib/types';
+import { bagOf, PENALTY_INFO } from '../lib/types';
 import { distYd, pinZone, pointInPoly, uid } from '../lib/geo';
 import { holeScore, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { DEFAULT_IMAGERY } from '../lib/imagery';
@@ -81,7 +81,7 @@ export default function ReplayView({ course, round, settings, clubDist, patterns
 
   const s = sel != null ? hs.shots[sel] : null;
   const sgMap = useMemo(() => (s && sgMode !== 'off' && !gv && s.lie !== 'green'
-    ? buildSGMap(course, hole, s.pos, s.lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist) }) : null),
+    ? buildSGMap(course, hole, s.pos, s.lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist, bagOf(settings)) }) : null),
   [s?.pos.lat, s?.pos.lng, s?.lie, sgMode, gv, pin.lat, pin.lng, hole, course, patterns]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalHole = sgList.reduce((a, x) => a + x.sg, 0);
 
@@ -142,7 +142,7 @@ export default function ReplayView({ course, round, settings, clubDist, patterns
               <button className="btn sm" onClick={() => setSel(null)}>Done</button></div></div>
             {sgBy.get(sel) && <p className="mute small">{s.lie} {Math.round(sgBy.get(sel)!.startDist)} yd → {sgBy.get(sel)!.endDesc}{sgBy.get(sel)!.traveledYd ? ` · went ${Math.round(sgBy.get(sel)!.traveledYd!)} yd` : ''} · {SG_LABEL[sgBy.get(sel)!.cat]}</p>}
             <label className="row">Club
-              <select value={s.club} onChange={(e) => patchShot(sel, { club: e.target.value as Club })}>{CLUBS.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <select value={s.club} onChange={(e) => patchShot(sel, { club: e.target.value as Club })}>{(bagOf(settings).includes(s.club) ? bagOf(settings) : [s.club, ...bagOf(settings)]).map((c) => <option key={c}>{c}</option>)}</select></label>
             <div className="pick-row" role="group" aria-label="Lie">{LIES.map((l) => <button key={l} className={`pill lie ${s.lie === l ? 'sel' : ''}`} onClick={() => patchShot(sel, { lie: l })}>{l}</button>)}</div>
             <label className="row">Penalty
               <select value={s.penalty ?? ''} onChange={(e) => patchShot(sel, { penalty: (e.target.value || undefined) as Penalty | undefined })}>

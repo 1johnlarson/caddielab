@@ -82,37 +82,45 @@ export default function HoleMap(p: Props) {
     tiles.current.bringToBack();
   }, [imgKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // frame + rotate per hole: tee at bottom, green at top (or the green close-up)
+  // frame + rotate per hole: tee at bottom, green at top (or the green close-up, or the SG-map shot area)
   const gvOn = !!p.greenView;
+  const sgOn = !!p.sgMap && !p.greenView;
   useEffect(() => {
     const m = map.current; if (!m) return;
-    const sheetH = p.replay ? m.getSize().y * 0.46 : Math.min(300, m.getSize().y * 0.36);
-    if (p.greenView) {
-      const from = distYd(p.greenView.from, p.pin) > 3 ? p.greenView.from : p.hole.tee;
-      (m as unknown as { setBearing: (d: number) => void }).setBearing(-bearing(from, p.pin));
-      // frame the green (or ~10 yd round the pin) in the clear window between the chips, side panel and sheet
-      // (computed by hand: fitBounds under rotation uses the unrotated box and zooms out too far)
-      const pts = (p.hole.greenPoly?.length ? p.hole.greenPoly : [0, 90, 180, 270].map((d) => destination(p.pin, d, 10))).concat(p.pin);
-      const up = bearing(from, p.pin);
+    const setB = (d: number) => (m as unknown as { setBearing: (d: number) => void }).setBearing(-d);
+    const sz = m.getSize();
+    const sheetH = p.replay ? sz.y * 0.46 : sgOn ? 235 : 165;
+    const win = { x0: p.replay ? 16 : 58, x1: sz.x - (p.replay ? 16 : 100), y0: p.replay ? 140 : 72, y1: sz.y - sheetH - 10 };
+    // frame points seen along `up`, in the clear window (fitBounds under rotation uses the unrotated box and zooms out too far)
+    const frame = (origin: LL, up: number, pts: LL[], maxZ: number) => {
       let lo = Infinity, hi = -Infinity, l = Infinity, r = -Infinity;
-      for (const v of pts) { // extent along / across the line of play, in metres
-        const d = distYd(p.pin, v) / 1.0936, t = ((bearing(p.pin, v) - up) * Math.PI) / 180;
+      for (const v of pts) { // metres along / across `up`
+        const d = distYd(origin, v) / 1.0936, t = ((bearing(origin, v) - up) * Math.PI) / 180;
         lo = Math.min(lo, d * Math.cos(t)); hi = Math.max(hi, d * Math.cos(t)); l = Math.min(l, d * Math.sin(t)); r = Math.max(r, d * Math.sin(t));
       }
-      const sz = m.getSize(), win = { x0: 16, x1: sz.x - 110, y0: 105, y1: sz.y - sheetH - 10 };
-      const mpp = Math.max((r - l) / (win.x1 - win.x0), (hi - lo) / (win.y1 - win.y0)) * 1.1;
-      const z = Math.min(21, Math.log2((156543.03 * Math.cos((p.pin.lat * Math.PI) / 180)) / mpp));
-      const c = destination(destination(p.pin, up, (lo + hi) / 2), up + 90, (l + r) / 2); // middle of the green's extent
+      setB(up);
+      const mpp = Math.max((r - l) / (win.x1 - win.x0), (hi - lo) / (win.y1 - win.y0)) * 1.08;
+      const z = Math.min(maxZ, Math.log2((156543.03 * Math.cos((origin.lat * Math.PI) / 180)) / Math.max(mpp, 0.01)));
+      const c = destination(destination(origin, up, (lo + hi) / 2), up + 90, (l + r) / 2);
       m.setView(ll(c), z, { animate: false });
       m.panBy([sz.x / 2 - (win.x0 + win.x1) / 2, sz.y / 2 - (win.y0 + win.y1) / 2], { animate: false });
+    };
+    if (p.greenView) {
+      const from = distYd(p.greenView.from, p.pin) > 3 ? p.greenView.from : p.hole.tee;
+      const pts = (p.hole.greenPoly?.length ? p.hole.greenPoly : [0, 90, 180, 270].map((d) => destination(p.pin, d, 10))).concat(p.pin);
+      frame(p.pin, bearing(from, p.pin), pts, 21);
       return;
     }
-    const b = bearing(p.hole.tee, p.hole.green);
-    (m as unknown as { setBearing: (d: number) => void }).setBearing(-b);
+    if (sgOn && p.sgMap!.cells.length) {
+      frame(p.ball, p.sgMap!.up, [p.ball, ...p.sgMap!.cells.map((c) => c.c)], 19);
+      return;
+    }
+    setB(bearing(p.hole.tee, p.hole.green));
     const pts = [p.hole.tee, p.hole.green, ...(p.hole.path ?? [])].map(ll);
-    // keep the hole inside the visible window: header/chips on top, yardage panel right, sheet below
-    m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, p.replay ? 150 : 120], paddingBottomRight: [p.replay ? 30 : 100, sheetH + 24], animate: false, maxZoom: 19 });
-  }, [p.hole, gvOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    // play screen: top bar ~60, tool rail ~54 on the left, distance stack ~96 on the right, dock ~150 at the bottom
+    if (p.replay) m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 150], paddingBottomRight: [30, sheetH + 24], animate: false, maxZoom: 19 });
+    else m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [58, 72], paddingBottomRight: [96, 165], animate: false, maxZoom: 19 });
+  }, [p.hole, gvOn, sgOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // strokes-gained heat map: blue = better than your typical option from here, red = worse
   useEffect(() => {

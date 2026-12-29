@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
-import { CLUBS, PENALTY_INFO } from '../lib/types';
+import { bagOf, PENALTY_INFO } from '../lib/types';
 import { bearing, destination, distYd, fmtDist, frontBack, pinZone, pointInPoly, uid } from '../lib/geo';
 import { fetchElevations, fetchWeather, playsLike, weatherLabel } from '../lib/weather';
 import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar } from '../lib/sg';
@@ -54,6 +54,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   const [hint, setHint] = useState<string | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null);
   const [greenView, setGreenView] = useState(false);
+  const bag = bagOf(settings);
   const [sgMode, setSgMode] = useState<'off' | 'aim' | 'land'>('off');
 
   // reset per hole
@@ -125,7 +126,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   const plB = playsLike(legB, bearing(target, pin), { elevDeltaM: elev ? elev.pin - elev.target : null, weather: wx, useElev: settings.elevation, useWeather: settings.weatherAdj });
   const plPin = playsLike(fb.center, bearing(ball, pin), { elevDeltaM: elev ? elev.pin - elev.ball : null, weather: wx, useElev: settings.elevation, useWeather: settings.weatherAdj });
   const adjusted = (settings.elevation && elev) || (settings.weatherAdj && wx);
-  const suggested = suggestClub(plA.total, clubDist);
+  const suggested = suggestClub(plA.total, clubDist, bag);
 
   const labels: MapLabel[] = useMemo(() => {
     const l = (pl: typeof plA) => `<b>${fmtDist(pl.raw, u)}</b>${adjusted && Math.abs(pl.total - pl.raw) >= 1 ? `<small>plays ${fmtDist(pl.total, u)}</small>` : ''}`;
@@ -150,10 +151,10 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   // strokes-gained map for the next shot (rounded ball position so dragging doesn't recompute every pixel)
   const bKey = `${ball.lat.toFixed(5)},${ball.lng.toFixed(5)}`;
   const sgMap = useMemo(() => (sgMode === 'off' || greenView || lie === 'green' ? null
-    : buildSGMap(course, hole, ball, lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist) })), // eslint-disable-line react-hooks/exhaustive-deps
+    : buildSGMap(course, hole, ball, lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist, bag) })), // eslint-disable-line react-hooks/exhaustive-deps
   [sgMode, greenView, bKey, lie, pin.lat, pin.lng, hole, course, patterns]);
   const tCarry = distYd(ball, target);
-  const tPat = patternFor(tCarry, patterns, clubDist);
+  const tPat = patternFor(tCarry, patterns, clubDist, bag);
   const patPoly = useMemo(() => (sgMap && sgMode === 'aim' && tCarry > 20 ? [1, 2].map((k) => patternEllipse(ball, target, tPat, tCarry, k)) : null),
     [sgMap, sgMode, bKey, target.lat, target.lng, patterns]); // eslint-disable-line react-hooks/exhaustive-deps
   const club = clubOverride ?? suggested;
@@ -226,19 +227,6 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
         showHazards={settings.showHazards} gpsActive={gps} imagery={imagery}
         onBall={moveBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap}
         greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} sgMap={sgMap} patternPoly={patPoly} />
-      {sgMode !== 'off' && !greenView && (
-        <aside className="sgmap-card" aria-label="Strokes gained map">
-          <div className="seg">{(['aim', 'land'] as const).map((m) => <button key={m} className={sgMode === m ? 'on' : ''} onClick={() => setSgMode(m)}>{m === 'aim' ? 'Aim' : 'Landing'}</button>)}</div>
-          <div className="grad" /><div className="ends"><span>worse</span><span>typical</span><span>better</span></div>
-          {!sgMap ? <span>On the green: use the green view.</span> : sgMode === 'aim' ? (<>
-            <div>Aim at target: <b className={sgMap.aimAt!(target) >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.aimAt!(target))}</b> avg</div>
-            <div>Pattern ({tPat.club}): ±{Math.round(tPat.side)} yd side, ±{Math.round(tPat.depth)} long/short{Math.abs(tPat.biasSide) >= 1 ? `, misses ${Math.round(Math.abs(tPat.biasSide))} ${tPat.biasSide > 0 ? 'R' : 'L'}` : ''}{Math.abs(tPat.biasDepth) >= 1 ? `, ${Math.round(Math.abs(tPat.biasDepth))} ${tPat.biasDepth > 0 ? 'long' : 'short'}` : ''} <span className="mute">· {tPat.source === 'club' ? `from ${tPat.n} of your ${tPat.club} shots` : tPat.source === 'all' ? `no ${tPat.club} shots yet: your all-club pattern` : 'generic until you track shots'}</span></div>
-            {sgMap.best && <div>★ Best aim: <b className={sgMap.best.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.best.sg)}</b> avg · {Math.round(distYd(ball, sgMap.best.at))} {u === 'm' ? 'yd' : 'yd'} out</div>}
-            <details><summary>How to read this</summary><div className="fine">Colours: ±0.3 strokes vs a typical spot in reach (full blue = 0.3 better). Numbers are SG vs Tour, averaged over your miss pattern (rings round the target: inner holds ~40% of shots, outer ~86%). Your pattern is blended with a generic one until you have ~30 shots with a club. Drag the target to compare.</div></details>
-          </>) : <details><summary>How to read this</summary><div className="fine">What a ball finishing in each spot gains vs Tour, from where you are. Rough, trees and water come from the course outlines.</div></details>}
-        </aside>
-      )}
-
       {/* top bar: menu · hole switcher · score */}
       <header className="pv-top">
         <button className="pv-round" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-label="Round menu">☰</button>
@@ -321,6 +309,23 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
       {/* bottom dock */}
       <section className={`pv-dock ${panel && panel !== 'menu' ? 'open' : ''}`}>
         <button className="dock-grip" onClick={() => setPanel(panel && panel !== 'menu' ? null : 'shots')} aria-label={panel ? 'Collapse' : 'Show shots, putting and scorecard'}><i /></button>
+        {sgMode !== 'off' && !greenView && (
+          <div className="dock-sg" aria-label="Strokes-gained map">
+            <div className="dock-sg-top">
+              <div className="seg">{(['aim', 'land'] as const).map((m) => <button key={m} className={sgMode === m ? 'on' : ''} onClick={() => setSgMode(m)}>{m === 'aim' ? 'Aim' : 'Landing'}</button>)}</div>
+              <div className="dock-sg-key"><span>worse</span><i /><span>better</span></div>
+              <button className="dock-sg-x" onClick={() => setSgMode('off')} aria-label="Hide SG map">✕</button>
+            </div>
+            {!sgMap ? <p>On the green: use the green view.</p> : (<>
+              {sgMode === 'aim' ? (
+                <p>Aim at target <b className={sgMap.aimAt!(target) >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.aimAt!(target))}</b>
+                  {sgMap.best && <> · ★ best <b className={sgMap.best.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.best.sg)}</b> at {Math.round(distYd(ball, sgMap.best.at))} yd</>}
+                  <span className="mute"> · {tPat.club} ±{Math.round(tPat.side)} yd{Math.abs(tPat.biasSide) >= 1 ? `, misses ${Math.round(Math.abs(tPat.biasSide))} ${tPat.biasSide > 0 ? 'R' : 'L'}` : ''} ({tPat.source === 'club' ? `${tPat.n} shots` : tPat.source === 'all' ? 'all-club pattern' : 'generic'})</span></p>
+              ) : <p className="mute">Value of the ball finishing in each spot, vs Tour, from where you are.</p>}
+              {!sgMap.hasFairway && <p className="warn-line">No fairway outline for this hole, so fairway and rough look the same here.</p>}
+            </>)}
+          </div>
+        )}
         <div className="dock-status">
           {live && lastShot ? (
             <span>Shot {hs.shots.length} · {lastShot.club}{lastShot.penalty ? ' +pen' : ''} → {live.endDesc} <b className={live.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(live.sg)}</b></span>
@@ -351,7 +356,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
           </div>
         )}
 
-        {panel === 'club' && <div className="pick-row dock-pickrow">{CLUBS.map((c) => <button key={c} className={`pill ${club === c ? 'sel' : ''} ${c === suggested ? 'sug' : ''}`} onClick={() => { setClubOverride(c); setPanel(null); }}>{c}</button>)}</div>}
+        {panel === 'club' && <div className="pick-row dock-pickrow">{bag.map((c) => <button key={c} className={`pill ${club === c ? 'sel' : ''} ${c === suggested ? 'sug' : ''}`} onClick={() => { setClubOverride(c); setPanel(null); }}>{c}</button>)}</div>}
         {panel === 'lie' && <div className="pick-row dock-pickrow">{LIES.map((l) => <button key={l} className={`pill lie ${lie === l ? 'sel' : ''}`} onClick={() => { setLieOverride(l); setPanel(null); }}>{l}</button>)}</div>}
 
         {(panel === 'shots' || panel === 'putt' || panel === 'card' || panel === 'pen') && (
@@ -387,7 +392,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
                       <span className={`sg ${sg ? (sg.sg >= 0 ? 'pos' : 'neg') : ''} ${sg?.provisional ? 'prov' : ''}`} title={sg?.provisional ? 'Live: based on where the ball is now' : sg ? `${sg.endDesc}` : 'Place the ball to score this shot'}>{sg ? sgFmt(sg.sg) : '…'}</span>
                       {editShot === s.id && (
                         <div className="shot-edit" onClick={(e) => e.stopPropagation()}>
-                          <select value={s.club} onChange={(e) => updateShot(s.id, { club: e.target.value as Club })}>{CLUBS.map((c) => <option key={c}>{c}</option>)}</select>
+                          <select value={s.club} onChange={(e) => updateShot(s.id, { club: e.target.value as Club })}>{(bag.includes(s.club) ? bag : [s.club, ...bag]).map((c) => <option key={c}>{c}</option>)}</select>
                           <select value={s.lie} onChange={(e) => updateShot(s.id, { lie: e.target.value as Lie })}>{LIES.map((c) => <option key={c}>{c}</option>)}</select>
                           <select value={s.penalty ?? ''} onChange={(e) => updateShot(s.id, { penalty: (e.target.value || undefined) as Penalty | undefined })}>
                             <option value="">no penalty</option>{(Object.keys(PENALTY_INFO) as Penalty[]).map((p) => <option key={p} value={p}>{PENALTY_INFO[p].label}</option>)}

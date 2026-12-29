@@ -11,12 +11,16 @@ export const PENALTY_INFO: Record<Penalty, { label: string; strokeAndDistance: b
   unplayable: { label: 'Unplayable', strokeAndDistance: false },
 };
 
-export const CLUBS = ['Dr', '3W', '5W', 'Hy', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] as const;
+/** Every club the app knows, longest first. Your bag (Settings.bag) is a subset. */
+export const CLUBS = ['Dr', '3W', '4W', '5W', '7W', '2H', '3H', 'Hy', '4H', '5H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] as const;
 export type Club = (typeof CLUBS)[number];
+export const DEFAULT_BAG: Club[] = ['Dr', '3W', '5W', 'Hy', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'];
+export const CLUB_NAME: Partial<Record<Club, string>> = { Dr: 'Driver', Hy: 'Hybrid', PW: 'Pitching wedge', GW: 'Gap wedge', SW: 'Sand wedge', LW: 'Lob wedge' };
 
 /** Rough default carry+roll in yards, used until the player has their own history. */
 export const DEFAULT_CLUB_YDS: Record<Club, number> = {
-  Dr: 235, '3W': 215, '5W': 200, Hy: 190, '4i': 180, '5i': 170, '6i': 160, '7i': 150,
+  Dr: 235, '3W': 215, '4W': 208, '5W': 200, '7W': 190, '2H': 205, '3H': 195, Hy: 190, '4H': 185, '5H': 175,
+  '2i': 195, '3i': 188, '4i': 180, '5i': 170, '6i': 160, '7i': 150,
   '8i': 140, '9i': 130, PW: 118, GW: 105, SW: 90, LW: 70,
 };
 
@@ -95,4 +99,9 @@ export interface Settings {
   goalHcp?: number; // target handicap for benchmarks (default 10)
   window?: number; // rounds to analyse; 0 = all (default 10)
   imagery?: Record<string, ImagerySpec>; // per course id
+  bag?: Club[]; // clubs you carry (default DEFAULT_BAG)
+  clubYds?: Partial<Record<Club, number>>; // your typical distance, used until enough shots are tracked
 }
+
+/** Clubs in the bag, longest first. */
+export const bagOf = (s: Settings): Club[] => { const b = new Set(s.bag?.length ? s.bag : DEFAULT_BAG); return CLUBS.filter((c) => b.has(c)); };

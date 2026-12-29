@@ -31,7 +31,7 @@ export default function App() {
   const [q, setQ] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const clubDist = useMemo(() => clubDistances(data.courses, data.rounds), [data.courses, data.rounds]);
+  const clubDist = useMemo(() => clubDistances(data.courses, data.rounds, data.settings.clubYds), [data.courses, data.rounds, data.settings.clubYds]);
   const patterns = useMemo(() => missPatterns(shotTable(data.courses, data.rounds.filter((r) => r.finished))), [data.courses, data.rounds]);
   const courseOf = (r: Round) => data.courses.find((c) => c.id === r.courseId);
   const active = data.rounds.find((r) => r.id === data.activeRoundId);

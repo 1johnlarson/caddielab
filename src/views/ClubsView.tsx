@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Club, Course, Round, Settings } from '../lib/types';
-import { CLUBS, DEFAULT_CLUB_YDS } from '../lib/types';
+import { bagOf, CLUB_NAME, CLUBS, DEFAULT_CLUB_YDS } from '../lib/types';
 import { M_TO_YD } from '../lib/geo';
 import { clubStats, scopedRounds, shotTable, type ClubStats } from '../lib/insights';
 import { Histogram, Scatter, Tile } from '../components/Charts';
@@ -13,18 +13,23 @@ const bias = (c: ClubStats) => (Math.abs(c.latMean) < 1 ? '' : `${Math.abs(c.lat
 export default function ClubsView({ courses, rounds, settings, onSettings }: { courses: Course[]; rounds: Round[]; settings: Settings; onSettings: (s: Settings) => void }) {
   const sc = scopedRounds(courses, rounds, settings.window ?? 10);
   const shots = shotTable(courses, sc.map((x) => x.round));
-  const stats = CLUBS.map((c) => clubStats(shots, c));
+  const bag = bagOf(settings);
+  const allStats = CLUBS.map((c) => clubStats(shots, c));
+  const stats = allStats.filter((x) => bag.includes(x.club));
+  const outOfBag = allStats.filter((x) => !bag.includes(x.club) && x.sgN > 0);
+  const [editBag, setEditBag] = useState(false);
   const [mode, setMode] = useState<'dist' | 'perf'>('dist');
   const [open, setOpen] = useState<Club | null>(null);
   const [cmp, setCmp] = useState<Club[] | null>(null);
   const u = settings.units, cv = (yd: number) => Math.round(u === 'm' ? yd / M_TO_YD : yd);
 
-  if (open) return <ClubDetail s={stats.find((x) => x.club === open)!} pat={missPatterns(shots)[open]} unit={u} onBack={() => setOpen(null)} />;
+  if (editBag) return <BagEditor settings={settings} onSettings={onSettings} onBack={() => setEditBag(false)} />;
+  if (open) return <ClubDetail s={allStats.find((x) => x.club === open)!} pat={missPatterns(shots)[open]} unit={u} onBack={() => setOpen(null)} />;
 
   const max = Math.max(...stats.map((s) => (s.n ? s.hi : DEFAULT_CLUB_YDS[s.club])));
   return (
     <div className="page">
-      <h1>Clubs</h1>
+      <div className="card-h"><h1>Clubs</h1><button className="btn sm" onClick={() => setEditBag(true)}>Edit bag ({bag.length})</button></div>
       <GoalBar settings={settings} onSettings={onSettings} />
       <div className="row">
         <div className="seg"><button className={mode === 'dist' ? 'on' : ''} onClick={() => setMode('dist')}>Distance</button><button className={mode === 'perf' ? 'on' : ''} onClick={() => setMode('perf')}>Performance</button></div>
@@ -50,6 +55,12 @@ export default function ClubsView({ courses, rounds, settings, onSettings }: { c
         ))}
         <p className="fine">Smart distance = median full-swing distance (start to where the next shot was played). Bar = typical window, middle 50% of shots. "default" clubs need tracked shots.</p>
       </section>
+      {outOfBag.length > 0 && (
+        <section className="card">
+          <h2>Not in your bag <span className="mute small">· tracked shots in this window</span></h2>
+          {outOfBag.map((x) => <button key={x.club} className="club-row" onClick={() => setOpen(x.club)}><b className="club-name">{x.club}</b><span className="mute small">{x.sgN} shots</span><span /><b className="club-yd">{x.n ? cv(x.smart) : '–'}<small>{u}</small></b></button>)}
+        </section>
+      )}
     </div>
   );
 }
@@ -106,6 +117,28 @@ function ClubDetail({ s, pat, unit, onBack }: { s: ClubStats; pat: Ratios; unit:
           ))}
         </section>
       </>)}
+    </div>
+  );
+}
+
+function BagEditor({ settings, onSettings, onBack }: { settings: Settings; onSettings: (s: Settings) => void; onBack: () => void }) {
+  const bag = bagOf(settings);
+  const yds = settings.clubYds ?? {};
+  const toggle = (c: Club) => onSettings({ ...settings, bag: bag.includes(c) ? bag.filter((x) => x !== c) : [...bag, c] });
+  const setYd = (c: Club, v: string) => { const n = { ...yds }; if (v === '') delete n[c]; else n[c] = Math.max(1, Math.min(400, +v)); onSettings({ ...settings, clubYds: n }); };
+  return (
+    <div className="page">
+      <header className="page-top"><button className="icon-btn" onClick={onBack} aria-label="Back to clubs">‹</button><h1>My bag</h1></header>
+      <p className={bag.length > 14 ? 'warn-line' : 'mute'}>{bag.length} clubs{bag.length > 14 ? ': the Rules allow at most 14' : ''}. Tick what you carry. A typical distance is optional: it is used for club suggestions until you have 3 tracked shots with that club.</p>
+      <section className="card bag-list">
+        {CLUBS.map((c) => (
+          <div key={c} className={`bag-row ${bag.includes(c) ? 'in' : ''}`}>
+            <label><input type="checkbox" checked={bag.includes(c)} onChange={() => toggle(c)} /><b>{c}</b><span className="mute small">{CLUB_NAME[c] ?? ''}</span></label>
+            <label className="bag-yd"><input type="number" inputMode="numeric" min={1} max={400} placeholder={String(DEFAULT_CLUB_YDS[c])} value={yds[c] ?? ''} disabled={!bag.includes(c)} onChange={(e) => setYd(c, e.target.value)} aria-label={`${c} typical distance`} /> yd</label>
+          </div>
+        ))}
+      </section>
+      <div className="row"><button className="btn" onClick={() => onSettings({ ...settings, bag: undefined, clubYds: undefined })}>Reset to default bag</button><button className="btn primary" onClick={onBack}>Done</button></div>
     </div>
   );
 }

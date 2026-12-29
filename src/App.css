@@ -334,3 +334,25 @@ table.data td { padding: 6px; border-bottom: 1px solid var(--line); }
 .menu-row.primary { border-color: var(--accent); } .menu-row.primary b { color: var(--accent); }
 .menu-row.danger b { color: var(--neg); }
 .menu-row.check { flex-direction: row; align-items: center; gap: 10px; }
+/* SG map strip in the dock */
+.dock-sg { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px; font-size: 12px; }
+.dock-sg p { margin: 4px 0 0; line-height: 1.35; }
+.dock-sg-top { display: flex; align-items: center; gap: 8px; }
+.dock-sg-top .seg button { padding: 4px 10px; font-size: 12px; }
+.dock-sg-key { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-2); }
+.dock-sg-key i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #eb6263, #8a8a8a, #338ced); }
+.dock-sg-x { border: 0; background: none; color: var(--text-2); font-size: 14px; padding: 4px 6px; }
+.warn-line { color: var(--warn); }
+/* pages clear the phone's status bar / notch when installed full-screen */
+.shell main { padding-top: env(safe-area-inset-top); }
+.page-top { position: sticky; top: 0; z-index: 5; background: var(--bg, #111); padding: 6px 0; }
+.page-top .icon-btn { width: 44px; height: 44px; font-size: 22px; }
+
+.bag-list { padding: 4px 14px; }
+.bag-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); opacity: .6; }
+.bag-row.in { opacity: 1; }
+.bag-row label:first-child { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.bag-row label:first-child b { min-width: 30px; }
+.bag-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+.bag-yd { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
+.bag-yd input { width: 64px; }

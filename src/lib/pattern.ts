@@ -57,8 +57,8 @@ export function missPatterns(shots: ShotRec[]): Record<Club, Ratios> & { all: Ra
 }
 
 /** The pattern for a shot of `carry` yards, using the club you'd hit that far. */
-export function patternFor(carry: number, pats: (Record<Club, Ratios> & { all?: Ratios }) | null, clubDist: Record<Club, ClubDist>): Pattern {
-  const club = suggestClub(carry, clubDist);
+export function patternFor(carry: number, pats: (Record<Club, Ratios> & { all?: Ratios }) | null, clubDist: Record<Club, ClubDist>, bag?: Club[]): Pattern {
+  const club = suggestClub(carry, clubDist, bag);
   const r = pats?.[club] ?? GENERIC;
   const n = r.nSide;
   return {

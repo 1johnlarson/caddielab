@@ -62,6 +62,8 @@ export interface SGMap {
   best?: { at: LL; sg: number };
   /** Colour reference: the median value of the reachable spots. Colours show better/worse than this. */
   ref: number;
+  /** False when no fairway outline covers this hole: fairway and rough then can't be told apart. */
+  hasFairway: boolean;
   aimAt?: (p: LL) => number;
 }
 
@@ -75,50 +77,83 @@ const WSUM = W.reduce((a, b) => a + b, 0) ** 2;
 
 export function buildSGMap(course: Course, hole: Hole, from: LL, fromLie: Lie, pin: LL, opts: { mode: 'land' | 'aim'; reachYd: number; pattern?: (carryYd: number) => Pick<Pattern, 'side' | 'depth' | 'biasSide' | 'biasDepth'> }): SGMap {
   const lieAt = makeLieAt(course, hole);
-  const eFrom = expectedAt(fromLie, distYd(from, pin));
   const toPin = distYd(from, pin);
+  const eFrom = expectedAt(fromLie, toPin);
   const up = bearing(from, pin);
-  const step = toPin > 250 ? 6 : toPin > 120 ? 5 : 3;
-  const maxAlong = Math.min(toPin + 30, opts.reachYd + 25);
-  const minAlong = Math.max(10, Math.min(toPin - 60, opts.reachYd * 0.45));
-  const halfW = Math.min(60, Math.max(25, maxAlong * 0.22));
-  const at = (along: number, side: number) => destination(destination(from, up, along / 1.0936), up + 90, side / 1.0936);
-  const land = (p: LL) => eFrom - expectedSpot(lieAt(p), distYd(p, pin)) - 1;
-  const aim = (p: LL) => {
-    const carry = distYd(from, p), b = bearing(from, p);
+  // Work in a flat frame centred on the ball: a = yards toward the pin, s = yards right of that line.
+  const toFrame = (p: LL) => { const d = distYd(from, p), t = ((bearing(from, p) - up) * Math.PI) / 180; return [d * Math.cos(t), d * Math.sin(t)] as const; };
+  const at = (a: number, sd: number) => destination(destination(from, up, a / 1.0936), up + 90, sd / 1.0936);
+  const path = (hole.path?.length ? [...hole.path, pin] : [hole.tee, pin]).map(toFrame);
+  const distPath = (a: number, sd: number) => {
+    let best = Infinity;
+    for (let i = 0; i < path.length - 1; i++) {
+      const [x1, y1] = path[i], [x2, y2] = path[i + 1], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((a - x1) * dx + (sd - y1) * dy) / L2));
+      best = Math.min(best, Math.hypot(a - x1 - t * dx, sd - y1 - t * dy));
+    }
+    return best;
+  };
+
+  // where the ball can end up: from a short shot out to your reach, along the hole's corridor (doglegs included)
+  const rMax = Math.min(opts.reachYd + 30, toPin + 25);
+  const rMin = toPin > opts.reachYd ? Math.min(opts.reachYd * 0.35, rMax - 40) : Math.max(5, Math.min(toPin * 0.3, rMax - 30));
+  const step = toPin > 150 ? 4 : toPin > 60 ? 3 : 2;
+  const corridor = 60; // yd either side of the hole's centre line that the map covers
+  const inArea = (a: number, sd: number) => { const r = Math.hypot(a, sd); return r >= rMin && r <= rMax && a > 0 && distPath(a, sd) <= corridor; };
+
+  // lie raster at 2 yd over the area plus a margin for the miss pattern, so sampling is a lookup
+  const R = 2, margin = 70;
+  const aLo = Math.max(-20, rMin * 0.3 - margin), aHi = rMax + margin, sLo = -rMax - margin, sHi = rMax + margin;
+  const nRa = Math.ceil((aHi - aLo) / R) + 1, nRs = Math.ceil((sHi - sLo) / R) + 1;
+  const raster = new Array<MapLie | undefined>(nRa * nRs);
+  const lieF = (a: number, sd: number): MapLie => {
+    const i = Math.round((a - aLo) / R), j = Math.round((sd - sLo) / R);
+    if (i < 0 || j < 0 || i >= nRa || j >= nRs) return distPath(a, sd) > 45 ? 'recovery' : 'rough';
+    const k = i * nRs + j;
+    return (raster[k] ??= lieAt(at(aLo + i * R, sLo + j * R)));
+  };
+  const [pa, ps] = [toPin, 0];
+  const land = (a: number, sd: number) => eFrom - expectedSpot(lieF(a, sd), Math.hypot(a - pa, sd - ps)) - 1;
+  const aim = (a: number, sd: number) => {
+    const carry = Math.hypot(a, sd);
     const pt = opts.pattern ? opts.pattern(carry) : { ...missSD(carry), biasSide: 0, biasDepth: 0 };
-    let s = 0;
-    OFFS.forEach((i, ii) => OFFS.forEach((j, jj) => {
-      const q = destination(destination(from, b, Math.max(1, carry + pt.biasDepth + i * pt.depth) / 1.0936), b + 90, (pt.biasSide + j * pt.side) / 1.0936);
-      s += W[ii] * W[jj] * land(q);
-    }));
-    return s / WSUM;
+    const ux = a / (carry || 1), uy = sd / (carry || 1); // direction of the shot
+    let tot = 0;
+    for (let ii = 0; ii < OFFS.length; ii++) for (let jj = 0; jj < OFFS.length; jj++) {
+      const dep = pt.biasDepth + OFFS[ii] * pt.depth, side = pt.biasSide + OFFS[jj] * pt.side;
+      tot += W[ii] * W[jj] * land(a + ux * dep - uy * side, sd + uy * dep + ux * side);
+    }
+    return tot / WSUM;
   };
   const value = opts.mode === 'land' ? land : aim;
+
   const cells: SGCell[] = [];
-  const nA = Math.floor((maxAlong - minAlong) / step) + 1, nS = Math.floor((2 * halfW) / step) + 1;
-  const grid: number[][] = [];
+  const nA = Math.floor(rMax / step) + 1, sMax = Math.ceil(rMax / step);
+  const grid = new Map<number, number>(); // key i*10000+j
   let best: SGMap['best'];
   for (let i = 0; i < nA; i++) {
-    const a = minAlong + i * step; grid.push([]);
-    for (let j = 0; j < nS; j++) {
-      const c = at(a, -halfW + j * step);
-      const v = value(c);
-      grid[i].push(v);
-      cells.push({ c, sg: v, lie: lieAt(c) });
-      if (opts.mode === 'aim' && distYd(from, c) <= opts.reachYd + 5 && (!best || v > best.sg)) best = { at: c, sg: v };
+    const a = i * step;
+    for (let j = -sMax; j <= sMax; j++) {
+      const sd = j * step;
+      if (!inArea(a, sd)) continue;
+      const v = value(a, sd);
+      grid.set(i * 10000 + j, v);
+      const c = at(a, sd);
+      cells.push({ c, sg: v, lie: lieF(a, sd) });
+      if (opts.mode === 'aim' && Math.hypot(a, sd) <= opts.reachYd + 5 && (!best || v > best.sg)) best = { at: c, sg: v };
     }
   }
   // value at any point = bilinear read of the same grid, so the number under the target matches its colour
   const read = (p: LL) => {
-    const d = distYd(from, p), t = ((bearing(from, p) - up) * Math.PI) / 180;
-    const fi = (d * Math.cos(t) - minAlong) / step, fj = (d * Math.sin(t) + halfW) / step;
-    if (fi < 0 || fj < 0 || fi > nA - 1 || fj > nS - 1) return aim(p); // off the map: compute directly
-    const i0 = Math.min(nA - 2, Math.floor(fi)), j0 = Math.min(nS - 2, Math.floor(fj)), u = fi - i0, w = fj - j0;
-    if (nA < 2 || nS < 2) return grid[0][0];
-    return grid[i0][j0] * (1 - u) * (1 - w) + grid[i0 + 1][j0] * u * (1 - w) + grid[i0][j0 + 1] * (1 - u) * w + grid[i0 + 1][j0 + 1] * u * w;
+    const [a, sd] = toFrame(p);
+    const fi = a / step, fj = sd / step, i0 = Math.floor(fi), j0 = Math.floor(fj), u = fi - i0, w = fj - j0;
+    const g = [grid.get(i0 * 10000 + j0), grid.get((i0 + 1) * 10000 + j0), grid.get(i0 * 10000 + j0 + 1), grid.get((i0 + 1) * 10000 + j0 + 1)];
+    if (g.some((x) => x == null)) return aim(a, sd);
+    return g[0]! * (1 - u) * (1 - w) + g[1]! * u * (1 - w) + g[2]! * (1 - u) * w + g[3]! * u * w;
   };
   const reach = cells.filter((c) => distYd(from, c.c) <= opts.reachYd + 5).map((c) => c.sg).sort((x, y) => x - y);
   const ref = reach.length ? reach[Math.floor(reach.length / 2)] : 0;
-  return { cells, step, up, best, ref, aimAt: opts.mode === 'aim' ? read : aim };
+  const f = course.features;
+  const hasFairway = hole.par === 3 || !!f?.fairways.some((poly) => poly.some((v) => { const [a, sd] = toFrame(v); return distPath(a, sd) < 40 && a > -50 && a < toPin + 50; }));
+  return { cells, step, up, best, ref, hasFairway, aimAt: opts.mode === 'aim' ? read : (p: LL) => { const [a, sd] = toFrame(p); return land(a, sd); } };
 }
