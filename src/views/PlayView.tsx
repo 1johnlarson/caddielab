@@ -9,12 +9,14 @@ import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar 
 import { DEFAULT_IMAGERY, findCaptures, imageryLabel, type Capture, type ImagerySpec } from '../lib/imagery';
 import { suggestClub, type ClubDist } from '../lib/clubs';
 import { buildSGMap } from '../lib/sgmap';
+import { patternEllipse, patternFor, type Ratios } from '../lib/pattern';
 
 interface Props {
   course: Course;
   round: Round;
   settings: Settings;
   clubDist: Record<Club, ClubDist>;
+  patterns: Record<Club, Ratios> | null;
   onRound: (r: Round) => void;
   onSettings: (s: Settings) => void;
   onExit: () => void;
@@ -26,7 +28,7 @@ const mid = (a: LL, b: LL): LL => ({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.l
 const sgFmt = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 const toParFmt = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
 
-export default function PlayView({ course, round, settings, clubDist, onRound, onSettings, onExit, onFinish }: Props) {
+export default function PlayView({ course, round, settings, clubDist, patterns, onRound, onSettings, onExit, onFinish }: Props) {
   const firstOpen = Math.max(0, round.holes.findIndex((h) => !h.holed && h.manualScore == null));
   const [hi, setHi] = useState(firstOpen);
   const hole = course.holes[hi];
@@ -147,8 +149,12 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   // strokes-gained map for the next shot (rounded ball position so dragging doesn't recompute every pixel)
   const bKey = `${ball.lat.toFixed(5)},${ball.lng.toFixed(5)}`;
   const sgMap = useMemo(() => (sgMode === 'off' || greenView || lie === 'green' ? null
-    : buildSGMap(course, hole, ball, lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10 })), // eslint-disable-line react-hooks/exhaustive-deps
-  [sgMode, greenView, bKey, lie, pin.lat, pin.lng, hole, course]);
+    : buildSGMap(course, hole, ball, lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist) })), // eslint-disable-line react-hooks/exhaustive-deps
+  [sgMode, greenView, bKey, lie, pin.lat, pin.lng, hole, course, patterns]);
+  const tCarry = distYd(ball, target);
+  const tPat = patternFor(tCarry, patterns, clubDist);
+  const patPoly = useMemo(() => (sgMap && sgMode === 'aim' && tCarry > 20 ? [1, 2].map((k) => patternEllipse(ball, target, tPat, tCarry, k)) : null),
+    [sgMap, sgMode, bKey, target.lat, target.lng, patterns]); // eslint-disable-line react-hooks/exhaustive-deps
   const club = clubOverride ?? suggested;
   const onGreen = lie === 'green' || distYd(ball, pin) < 8;
 
@@ -218,15 +224,16 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
       <HoleMap course={course} hole={hole} ball={ball} target={target} pin={pin} shots={hs.shots} labels={labels}
         showHazards={settings.showHazards} gpsActive={gps} imagery={imagery}
         onBall={moveBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap}
-        greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} sgMap={sgMap} />
+        greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} sgMap={sgMap} patternPoly={patPoly} />
       {sgMode !== 'off' && !greenView && (
         <aside className="sgmap-card" aria-label="Strokes gained map">
           <div className="seg">{(['aim', 'land'] as const).map((m) => <button key={m} className={sgMode === m ? 'on' : ''} onClick={() => setSgMode(m)}>{m === 'aim' ? 'Aim' : 'Landing'}</button>)}</div>
           <div className="grad" /><div className="ends"><span>worse</span><span>typical</span><span>better</span></div>
           {!sgMap ? <span>On the green: use the green view.</span> : sgMode === 'aim' ? (<>
             <div>Aim at target: <b className={sgMap.aimAt!(target) >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.aimAt!(target))}</b> avg</div>
+            <div>Pattern ({tPat.club}): ±{Math.round(tPat.side)} yd side, ±{Math.round(tPat.depth)} long/short{Math.abs(tPat.biasSide) >= 1 ? `, misses ${Math.round(Math.abs(tPat.biasSide))} ${tPat.biasSide > 0 ? 'R' : 'L'}` : ''}{Math.abs(tPat.biasDepth) >= 1 ? `, ${Math.round(Math.abs(tPat.biasDepth))} ${tPat.biasDepth > 0 ? 'long' : 'short'}` : ''} <span className="mute">· {tPat.source === 'club' ? `from ${tPat.n} of your ${tPat.club} shots` : tPat.source === 'all' ? `no ${tPat.club} shots yet: your all-club pattern` : 'generic until you track shots'}</span></div>
             {sgMap.best && <div>★ Best aim: <b className={sgMap.best.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(sgMap.best.sg)}</b> avg · {Math.round(distYd(ball, sgMap.best.at))} {u === 'm' ? 'yd' : 'yd'} out</div>}
-            <details><summary>How to read this</summary><div className="fine">Colours: ±0.3 strokes vs a typical spot in reach (full blue = 0.3 better). Numbers are SG vs Tour, averaged over a typical miss pattern. Drag the target to compare.</div></details>
+            <details><summary>How to read this</summary><div className="fine">Colours: ±0.3 strokes vs a typical spot in reach (full blue = 0.3 better). Numbers are SG vs Tour, averaged over your miss pattern (rings round the target: inner holds ~40% of shots, outer ~86%). Your pattern is blended with a generic one until you have ~30 shots with a club. Drag the target to compare.</div></details>
           </>) : <details><summary>How to read this</summary><div className="fine">What a ball finishing in each spot gains vs Tour, from where you are. Rough, trees and water come from the course outlines.</div></details>}
         </aside>
       )}

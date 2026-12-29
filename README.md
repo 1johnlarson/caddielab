@@ -31,7 +31,8 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 
 **Strokes-gained map ("◐ SG map")**
 - Shades the hole ahead by how good each spot is for your next shot: blue = better than your typical option from here, red = worse. ★ marks the best aim point in reach
-- *Aim* mode averages over a typical miss pattern (about ±7.5% of the distance sideways, ±6% long/short), so a spot next to water scores worse as an aim point than as a landing spot. *Landing* mode shows each spot on its own
+- *Aim* mode averages over **your miss pattern** for the club that reaches that spot, so a spot next to water scores worse as an aim point than as a landing spot. *Landing* mode shows each spot on its own. Two rings round the target show the pattern: the inner holds about 40% of shots, the outer about 86%
+- Your pattern = sideways spread and average miss (from every full swing), long/short spread and average miss (from approaches that could reach the pin), as fractions of distance. With few shots it is blended toward your all-club pattern, then a generic mid-handicap one (±7.5% sideways, ±6% long/short): your own data gets half the weight at 8 shots with a club. Each club page shows the pattern in yards
 - Lies come from the course outlines (green, bunkers, water, fairway; rough elsewhere; "trees/recovery" more than 45 yd off the hole's centre line). Water = 1 penalty stroke and a drop in the rough
 - Works in round replay too: pick a shot to see the map from where it was played, next to what the shot actually gained
 
@@ -67,7 +68,7 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 | Elevation | Open-Meteo elevation API (Copernicus GLO-90 DEM) |
 
 ## What is approximate (read this)
-- **SG map** inherits every limit of the outlines (OpenStreetMap coverage varies; the demo course's fairways, bunkers and water are made up) and of the miss-pattern model, which is a generic mid-handicap pattern, not yours yet.
+- **SG map** inherits every limit of the outlines (OpenStreetMap coverage varies; the demo course's fairways, bunkers and water are made up) and of the miss-pattern model: it assumes you aimed at the pin (or the dogleg corner off the tee), so a deliberate aim away from the pin reads as a miss, and it assumes misses follow a bell curve (real patterns often have a two-way miss or a long tail).
 - **Handicap grades and goal benchmarks** use an approximate model: strokes lost to Tour per 18 ≈ handicap + 3, split 25/40/17/18 % across driving, approach, short game, putting. Treat a grade as ±3 handicap.
 - **SG baseline**: approximate PGA Tour expected-strokes values after Mark Broadie's published tables, typed in from memory of those tables. They are not an official dataset. Treat SG to about ±0.05 per shot. Amateur SG vs Tour is negative by design. The *category split* is the useful signal.
 - **Plays-like**: rules of thumb, not ball-flight physics. +1 yd per yd of rise; +1%/mph headwind and −0.5%/mph tailwind; −1% per 10 °F above 70 °F.

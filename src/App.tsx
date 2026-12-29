@@ -3,7 +3,8 @@ import { useAppData, newRound } from './lib/store';
 import type { Course, Round, Settings } from './lib/types';
 import { roundStats, SG_CATS, type SGCat } from './lib/sg';
 import { clubDistances } from './lib/clubs';
-import { goalSG, upAndDown } from './lib/insights';
+import { goalSG, shotTable, upAndDown } from './lib/insights';
+import { missPatterns } from './lib/pattern';
 import PlayView from './views/PlayView';
 import RoundAnalytics from './views/RoundAnalytics';
 import CoursesView from './views/CoursesView';
@@ -31,6 +32,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const clubDist = useMemo(() => clubDistances(data.courses, data.rounds), [data.courses, data.rounds]);
+  const patterns = useMemo(() => missPatterns(shotTable(data.courses, data.rounds.filter((r) => r.finished))), [data.courses, data.rounds]);
   const courseOf = (r: Round) => data.courses.find((c) => c.id === r.courseId);
   const active = data.rounds.find((r) => r.id === data.activeRoundId);
   const activeCourse = active && courseOf(active);
@@ -55,7 +57,7 @@ export default function App() {
   // ---------- full-screen play ----------
   if (tab === 'play' && active && activeCourse) {
     return (
-      <PlayView key={active.id} course={activeCourse} round={active} settings={data.settings} clubDist={clubDist}
+      <PlayView key={active.id} course={activeCourse} round={active} settings={data.settings} clubDist={clubDist} patterns={patterns}
         onRound={upsertRound} onSettings={setSettings}
         onExit={() => setTab('player')}
         onFinish={() => { upsertRound({ ...active, finished: true }); setData((d) => ({ ...d, activeRoundId: null })); setViewRound(active.id); setTab('activity'); }} />
@@ -65,7 +67,7 @@ export default function App() {
   const rp = replay ? data.rounds.find((r) => r.id === replay) : undefined;
   const rpCourse = rp && courseOf(rp);
   if (rp && rpCourse) {
-    return <ReplayView key={rp.id} course={rpCourse} round={rp} settings={data.settings} onRound={upsertRound} onBack={() => setReplay(null)} />;
+    return <ReplayView key={rp.id} course={rpCourse} round={rp} settings={data.settings} clubDist={clubDist} patterns={patterns} onRound={upsertRound} onBack={() => setReplay(null)} />;
   }
 
   const rv = viewRound ? data.rounds.find((r) => r.id === viewRound) : undefined;

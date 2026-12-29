@@ -27,6 +27,8 @@ interface Props {
   greenView?: { from: LL } | null;
   /** Strokes-gained heat map for the next shot. */
   sgMap?: SGMap | null;
+  /** Miss-pattern ellipse round the target. */
+  patternPoly?: LL[][] | null; // [1 SD, 2 SD]
   replay?: { selected: number | null; onShotMove: (i: number, p: LL) => void; onShotPick: (i: number) => void };
 }
 
@@ -39,7 +41,7 @@ const plain = (p: L.LatLng): LL => ({ lat: p.lat, lng: p.lng });
 export default function HoleMap(p: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
-  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; gv: L.LayerGroup; heat: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
+  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; gv: L.LayerGroup; heat: L.LayerGroup; pat: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
   const tiles = useRef<L.TileLayer | null>(null);
   const cb = useRef(p);
   cb.current = p;
@@ -54,13 +56,14 @@ export default function HoleMap(p: Props) {
     const heat = L.layerGroup().addTo(m);
     const dyn = L.layerGroup().addTo(m);
     const gv = L.layerGroup().addTo(m);
+    const pat = L.layerGroup().addTo(m);
     const mk = (cls: string, html: string, size: number, z: number, cbName: 'onBall' | 'onTarget' | 'onPin') => {
       const k = L.marker([0, 0], { icon: icon(cls, html, size), draggable: true, zIndexOffset: z, autoPan: false }).addTo(m);
       k.on('drag', (e) => cb.current[cbName](plain((e.target as L.Marker).getLatLng())));
       return k;
     };
     layers.current = {
-      feat, dyn, gv, heat,
+      feat, dyn, gv, heat, pat,
       pin: mk('mk-pin', '⛳', 30, 300, 'onPin'),
       target: mk('mk-target', '', 34, 500, 'onTarget'),
       ball: mk('mk-ball', '', 20, 400, 'onBall'),
@@ -128,6 +131,13 @@ export default function HoleMap(p: Props) {
     }
     if (sm.best) L.marker(ll(sm.best.at), { icon: icon('mk-best', '★', 28), interactive: false, zIndexOffset: 200 }).addTo(g);
   }, [p.sgMap]);
+
+  // miss-pattern ellipse round the target (own layer, so moving the target doesn't redraw the heat map)
+  useEffect(() => {
+    const g = layers.current?.pat; if (!g) return;
+    g.clearLayers();
+    p.patternPoly?.forEach((poly, k) => L.polygon(poly.map(ll), { color: '#fff', weight: k ? 1.5 : 2, opacity: k ? 0.7 : 1, dashArray: k ? '2 5' : '5 5', fillColor: '#fff', fillOpacity: k ? 0.04 : 0.1, interactive: false }).addTo(g));
+  }, [p.patternPoly]);
 
   // green close-up overlay: rings at 5/10/20/30 ft, ball-to-pin putt line, front/back edges
   useEffect(() => {

@@ -1,6 +1,7 @@
 import type { Course, Hole, Lie, LL } from './types';
 import { bearing, destination, distYd, pointInPoly } from './geo';
 import { expectedAt } from './sg';
+import type { Pattern } from './pattern';
 
 /**
  * Strokes-gained map: for a shot from `from`, how good is each spot on the hole?
@@ -72,7 +73,7 @@ const OFFS = Array.from({ length: 9 }, (_, k) => -2.4 + k * 0.6);
 const W = OFFS.map((k) => Math.exp(-(k * k) / 2));
 const WSUM = W.reduce((a, b) => a + b, 0) ** 2;
 
-export function buildSGMap(course: Course, hole: Hole, from: LL, fromLie: Lie, pin: LL, opts: { mode: 'land' | 'aim'; reachYd: number }): SGMap {
+export function buildSGMap(course: Course, hole: Hole, from: LL, fromLie: Lie, pin: LL, opts: { mode: 'land' | 'aim'; reachYd: number; pattern?: (carryYd: number) => Pick<Pattern, 'side' | 'depth' | 'biasSide' | 'biasDepth'> }): SGMap {
   const lieAt = makeLieAt(course, hole);
   const eFrom = expectedAt(fromLie, distYd(from, pin));
   const toPin = distYd(from, pin);
@@ -84,10 +85,11 @@ export function buildSGMap(course: Course, hole: Hole, from: LL, fromLie: Lie, p
   const at = (along: number, side: number) => destination(destination(from, up, along / 1.0936), up + 90, side / 1.0936);
   const land = (p: LL) => eFrom - expectedSpot(lieAt(p), distYd(p, pin)) - 1;
   const aim = (p: LL) => {
-    const carry = distYd(from, p), sd = missSD(carry), b = bearing(from, p);
+    const carry = distYd(from, p), b = bearing(from, p);
+    const pt = opts.pattern ? opts.pattern(carry) : { ...missSD(carry), biasSide: 0, biasDepth: 0 };
     let s = 0;
     OFFS.forEach((i, ii) => OFFS.forEach((j, jj) => {
-      const q = destination(destination(from, b, Math.max(1, carry + i * sd.depth) / 1.0936), b + 90, (j * sd.side) / 1.0936);
+      const q = destination(destination(from, b, Math.max(1, carry + pt.biasDepth + i * pt.depth) / 1.0936), b + 90, (pt.biasSide + j * pt.side) / 1.0936);
       s += W[ii] * W[jj] * land(q);
     }));
     return s / WSUM;

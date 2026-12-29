@@ -5,6 +5,7 @@ import { M_TO_YD } from '../lib/geo';
 import { clubStats, scopedRounds, shotTable, type ClubStats } from '../lib/insights';
 import { Histogram, Scatter, Tile } from '../components/Charts';
 import { GoalBar } from './PlayerView';
+import { missPatterns, type Ratios } from '../lib/pattern';
 
 const sg2 = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 const bias = (c: ClubStats) => (Math.abs(c.latMean) < 1 ? '' : `${Math.abs(c.latMean).toFixed(0)}y ${c.latMean > 0 ? 'R' : 'L'}`);
@@ -18,7 +19,7 @@ export default function ClubsView({ courses, rounds, settings, onSettings }: { c
   const [cmp, setCmp] = useState<Club[] | null>(null);
   const u = settings.units, cv = (yd: number) => Math.round(u === 'm' ? yd / M_TO_YD : yd);
 
-  if (open) return <ClubDetail s={stats.find((x) => x.club === open)!} unit={u} onBack={() => setOpen(null)} />;
+  if (open) return <ClubDetail s={stats.find((x) => x.club === open)!} pat={missPatterns(shots)[open]} unit={u} onBack={() => setOpen(null)} />;
 
   const max = Math.max(...stats.map((s) => (s.n ? s.hi : DEFAULT_CLUB_YDS[s.club])));
   return (
@@ -65,7 +66,7 @@ function Compare({ a, b, cv, u }: { a: ClubStats; b: ClubStats; cv: (v: number) 
   );
 }
 
-function ClubDetail({ s, unit, onBack }: { s: ClubStats; unit: 'yd' | 'm'; onBack: () => void }) {
+function ClubDetail({ s, pat, unit, onBack }: { s: ClubStats; pat: Ratios; unit: 'yd' | 'm'; onBack: () => void }) {
   const [sort, setSort] = useState<'recent' | 'dist'>('recent');
   const cv = (yd: number) => Math.round(unit === 'm' ? yd / M_TO_YD : yd);
   const recent = sort === 'recent' ? s.recent : [...s.recent].sort((a, b) => (b.traveled ?? 0) - (a.traveled ?? 0));
@@ -89,6 +90,12 @@ function ClubDetail({ s, unit, onBack }: { s: ClubStats; unit: 'yd' | 'm'; onBac
             <Tile label="Directional bias" value={s.leftPct > 0.35 && s.rightPct > 0.35 ? 'Two-way miss' : s.rightPct > s.leftPct + 0.15 ? 'Misses right' : s.leftPct > s.rightPct + 0.15 ? 'Misses left' : 'Centered'}
               sub={`±${s.latSpread.toFixed(0)} yd · ${Math.round(s.leftPct * 100)}% L · ${Math.round(s.rightPct * 100)}% R`} />
           </div>
+        </section>
+        <section className="card">
+          <h2>Miss pattern <span className="mute small">· used by the SG map</span></h2>
+          {(() => { const d = s.n ? s.smart : 150; return (
+            <p>At {Math.round(d)} yd: <b>±{Math.round(pat.side * d)} yd</b> sideways{Math.abs(pat.biasSide * d) >= 1 ? <>, average miss <b>{Math.round(Math.abs(pat.biasSide * d))} yd {pat.biasSide > 0 ? 'right' : 'left'}</b></> : ''}; <b>±{Math.round(pat.depth * d)} yd</b> long/short{Math.abs(pat.biasDepth * d) >= 1 ? <>, average <b>{Math.round(Math.abs(pat.biasDepth * d))} yd {pat.biasDepth > 0 ? 'long' : 'short'}</b></> : ''}.</p>); })()}
+          <p className="fine">From {pat.nSide} shots sideways and {pat.nDepth} approaches long/short, blended with your all-club pattern (your own data gets half the weight at 8 shots). Aim is assumed to be the pin, or the dogleg corner off the tee.</p>
         </section>
         <section className="card"><h2>Distance distribution</h2><Histogram values={s.pts.map((p) => p.along).filter((v) => v > 20)} marker={s.n ? s.smart : undefined} unit="yd" /></section>
         <section className="card">

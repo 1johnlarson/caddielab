@@ -7,6 +7,8 @@ import { distYd, pinZone, pointInPoly, uid } from '../lib/geo';
 import { holeScore, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { DEFAULT_IMAGERY } from '../lib/imagery';
 import { buildSGMap } from '../lib/sgmap';
+import { patternFor, type Ratios } from '../lib/pattern';
+import type { ClubDist } from '../lib/clubs';
 
 const LIES: Lie[] = ['tee', 'fairway', 'rough', 'sand', 'recovery', 'green'];
 const mid = (a: LL, b: LL): LL => ({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 });
@@ -17,8 +19,8 @@ const toPar = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
  * Hole-by-hole replay of a saved round. Every edit (drag a shot, change club/lie/penalty,
  * add/remove shots or putts, move the pin) is saved straight away and strokes gained recomputes.
  */
-export default function ReplayView({ course, round, settings, onRound, onBack }: {
-  course: Course; round: Round; settings: Settings; onRound: (r: Round) => void; onBack: () => void;
+export default function ReplayView({ course, round, settings, clubDist, patterns, onRound, onBack }: {
+  course: Course; round: Round; settings: Settings; clubDist: Record<Club, ClubDist>; patterns: Record<Club, Ratios> | null; onRound: (r: Round) => void; onBack: () => void;
 }) {
   const [hi, setHi] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
@@ -79,8 +81,8 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
 
   const s = sel != null ? hs.shots[sel] : null;
   const sgMap = useMemo(() => (s && sgMode !== 'off' && !gv && s.lie !== 'green'
-    ? buildSGMap(course, hole, s.pos, s.lie, pin, { mode: sgMode, reachYd: s.lie === 'tee' && hole.par > 3 ? 270 : 240 }) : null),
-  [s?.pos.lat, s?.pos.lng, s?.lie, sgMode, gv, pin.lat, pin.lng, hole, course]); // eslint-disable-line react-hooks/exhaustive-deps
+    ? buildSGMap(course, hole, s.pos, s.lie, pin, { mode: sgMode, reachYd: clubDist.Dr.avg + 10, pattern: (d) => patternFor(d, patterns, clubDist) }) : null),
+  [s?.pos.lat, s?.pos.lng, s?.lie, sgMode, gv, pin.lat, pin.lng, hole, course, patterns]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalHole = sgList.reduce((a, x) => a + x.sg, 0);
 
   return (
