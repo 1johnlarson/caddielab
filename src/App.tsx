@@ -9,6 +9,7 @@ import RoundAnalytics from './views/RoundAnalytics';
 import CoursesView from './views/CoursesView';
 import PlayerView, { CategoryView } from './views/PlayerView';
 import ClubsView from './views/ClubsView';
+import ReplayView from './views/ReplayView';
 import { demoCourse } from './lib/demo';
 import './App.css';
 
@@ -21,6 +22,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(data.activeRoundId ? 'play' : 'player');
   const [viewRound, setViewRound] = useState<string | null>(null);
   const [cat, setCat] = useState<SGCat | null>(null);
+  const [replay, setReplay] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -56,6 +58,12 @@ export default function App() {
     );
   }
 
+  const rp = replay ? data.rounds.find((r) => r.id === replay) : undefined;
+  const rpCourse = rp && courseOf(rp);
+  if (rp && rpCourse) {
+    return <ReplayView key={rp.id} course={rpCourse} round={rp} settings={data.settings} onRound={upsertRound} onBack={() => setReplay(null)} />;
+  }
+
   const rv = viewRound ? data.rounds.find((r) => r.id === viewRound) : undefined;
   const rvCourse = rv && courseOf(rv);
   const recent = [...data.rounds].sort((a, b) => b.date.localeCompare(a.date));
@@ -78,7 +86,7 @@ export default function App() {
 
   let body;
   if (tab === 'activity' && rv && rvCourse) {
-    body = <RoundAnalytics course={rvCourse} round={rv} settings={data.settings} onBack={() => setViewRound(null)}
+    body = <RoundAnalytics course={rvCourse} round={rv} settings={data.settings} onBack={() => setViewRound(null)} onReplay={() => setReplay(rv.id)}
       onResume={() => { setData((d) => ({ ...d, activeRoundId: rv.id })); setTab('play'); }}
       onDelete={() => { setData((d) => ({ ...d, rounds: d.rounds.filter((x) => x.id !== rv.id), activeRoundId: d.activeRoundId === rv.id ? null : d.activeRoundId })); setViewRound(null); }} />;
   } else if (tab === 'activity') {

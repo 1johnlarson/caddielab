@@ -43,7 +43,7 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 **Activity (rounds)**
 - Searchable round cards: score, vs goal, FWY, GIR, up-and-down, putts, D/A/S/P strokes-gained bars
 - Round story: auto summary, weather, distance played, MVP club, cumulative-SG round arc, best stretch and rough patch, per-category handicap grade, tee-shot misses, median/longest drive, best and costliest shots, every shot
-- Replay or edit any round hole by hole
+- Replay and edit any round hole by hole: drag shots to where they really finished (or tap a shot, then tap the map), change club, lie or penalty, insert or delete shots, adjust putts and first-putt distance, move the pin, undo. Strokes gained and every stat recalculate as you edit; editing never reopens the round
 
 **Courses**
 - Import from OpenStreetMap (search by name or "near me"): holes, par, handicap, greens, bunkers, water

@@ -12,8 +12,8 @@ const f2 = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : '–');
 const toPar = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
 
-export default function RoundAnalytics({ course, round, settings, onBack, onResume, onDelete }: {
-  course: Course; round: Round; settings: Settings; onBack: () => void; onResume: () => void; onDelete: () => void;
+export default function RoundAnalytics({ course, round, settings, onBack, onResume, onReplay, onDelete }: {
+  course: Course; round: Round; settings: Settings; onBack: () => void; onResume: () => void; onReplay: () => void; onDelete: () => void;
 }) {
   const rs = roundStats(course, round);
   const [table, setTable] = useState(false);
@@ -154,7 +154,8 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
       )}
 
       <div className="act-row">
-        <button className="btn" onClick={onResume}>{round.finished ? 'Replay / edit round' : 'Resume round'}</button>
+        <button className="btn primary" onClick={onReplay}>Replay / edit round</button>
+        {!round.finished && <button className="btn" onClick={onResume}>Resume round</button>}
         <button className="btn danger" onClick={() => { if (confirm('Delete this round?')) onDelete(); }}>Delete</button>
       </div>
     </div>

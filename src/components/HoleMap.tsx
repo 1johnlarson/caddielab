@@ -21,6 +21,8 @@ interface Props {
   onTarget: (p: LL) => void;
   onPin: (p: LL) => void;
   onTap: (p: LL) => void;
+  /** Replay mode: shot markers are draggable, no aiming target or measuring line. */
+  replay?: { selected: number | null; onShotMove: (i: number, p: LL) => void; onShotPick: (i: number) => void };
 }
 
 const icon = (cls: string, html = '', size = 26) =>
@@ -77,8 +79,8 @@ export default function HoleMap(p: Props) {
     (m as unknown as { setBearing: (d: number) => void }).setBearing(-b);
     const pts = [p.hole.tee, p.hole.green, ...(p.hole.path ?? [])].map(ll);
     // keep the hole inside the visible window: header/chips on top, yardage panel right, sheet below
-    const sheet = Math.min(300, m.getSize().y * 0.36);
-    m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 120], paddingBottomRight: [100, sheet + 10], animate: false, maxZoom: 19 });
+    const sheet = p.replay ? m.getSize().y * 0.46 : Math.min(300, m.getSize().y * 0.36);
+    m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, p.replay ? 150 : 120], paddingBottomRight: [p.replay ? 30 : 100, sheet + 24], animate: false, maxZoom: 19 });
   }, [p.hole]);
 
   // static course features
@@ -96,7 +98,8 @@ export default function HoleMap(p: Props) {
   useEffect(() => {
     const L_ = layers.current; if (!L_) return;
     L_.ball!.setLatLng(ll(p.ball)).setIcon(icon(p.gpsActive ? 'mk-ball gps' : 'mk-ball', '', 20));
-    L_.target!.setLatLng(ll(p.target));
+    L_.target!.setLatLng(ll(p.target)).setOpacity(p.replay ? 0 : 1);
+    if (p.replay) L_.target!.dragging?.disable(); else L_.target!.dragging?.enable();
     L_.pin!.setLatLng(ll(p.pin));
     const g = L_.dyn; g.clearLayers();
     // shot tracers
@@ -104,12 +107,21 @@ export default function HoleMap(p: Props) {
     for (let i = 0; i < p.shots.length; i++) {
       const s = p.shots[i];
       L.polyline([ll(trail[i]), ll(trail[i + 1])], { color: s.penalty ? '#ff6b6b' : '#ffd24a', weight: 2.5, dashArray: s.penalty ? '6 6' : undefined, interactive: false }).addTo(g);
-      L.marker(ll(s.pos), { icon: icon('mk-shot', String(i + 1), 20), interactive: false }).addTo(g);
+      if (p.replay) {
+        const r = p.replay, sel = r.selected === i;
+        const k = L.marker(ll(s.pos), { icon: icon(`mk-shot edit${sel ? ' sel' : ''}`, String(i + 1), sel ? 30 : 26), draggable: true, autoPan: false, zIndexOffset: sel ? 900 : 600 }).addTo(g);
+        const line = g.getLayers().filter((x) => x instanceof L.Polyline) as L.Polyline[];
+        const inL = line[i], outL = line[i - 1];
+        k.on('dragstart', () => r.onShotPick(i));
+        k.on('drag', (e) => { const q = (e.target as L.Marker).getLatLng(); inL?.setLatLngs([q, inL.getLatLngs()[1] as L.LatLng]); outL?.setLatLngs([outL.getLatLngs()[0] as L.LatLng, q]); });
+        k.on('dragend', (e) => r.onShotMove(i, plain((e.target as L.Marker).getLatLng())));
+        k.on('click', () => r.onShotPick(i));
+      } else L.marker(ll(s.pos), { icon: icon('mk-shot', String(i + 1), 20), interactive: false }).addTo(g);
     }
     // measuring lines
-    L.polyline([ll(p.ball), ll(p.target), ll(p.pin)], { color: '#fff', weight: 2, opacity: 0.9, interactive: false }).addTo(g);
+    if (!p.replay) L.polyline([ll(p.ball), ll(p.target), ll(p.pin)], { color: '#fff', weight: 2, opacity: 0.9, interactive: false }).addTo(g);
     p.labels.forEach((lb) => L.marker(ll(lb.at), { icon: L.divIcon({ className: '', html: `<div class="dist-label ${lb.cls ?? ''}">${lb.html}</div>`, iconSize: [0, 0] }), interactive: false }).addTo(g));
-  }, [p.ball, p.target, p.pin, p.shots, p.labels, p.gpsActive]);
+  }, [p.ball, p.target, p.pin, p.shots, p.labels, p.gpsActive, p.replay?.selected, !!p.replay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={el} className="hole-map" />;
 }
