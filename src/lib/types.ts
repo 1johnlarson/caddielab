@@ -62,6 +62,7 @@ export interface HoleScore {
   putts: number | null; // null = not entered yet
   firstPuttFt: number | null;
   pin?: LL; // today's pin (defaults to green center)
+  greenPos?: LL; // where the approach finished when 'On green' was tapped
   holed: boolean; // true when hole is complete
   manualScore?: number; // quick-score override when no shots tracked
 }
@@ -91,5 +92,7 @@ export interface Settings {
   elevation: boolean;
   weatherAdj: boolean;
   showHazards: boolean;
+  goalHcp?: number; // target handicap for benchmarks (default 10)
+  window?: number; // rounds to analyse; 0 = all (default 10)
   imagery?: Record<string, ImagerySpec>; // per course id
 }

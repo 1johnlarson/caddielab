@@ -149,3 +149,76 @@ export function HBars({ rows, unit }: { rows: { label: string; value: number; su
 export function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return <div className="tile"><div className="tile-l">{label}</div><div className="tile-v">{value}</div>{sub != null && <div className="tile-s">{sub}</div>}</div>;
 }
+
+/**
+ * Shot dispersion: x = left/right of the aim line, y = distance (or long/short of the pin).
+ * Dot colour = strokes gained (blue gained, red lost, grey about even); the ellipse is ±1 SD.
+ */
+export function Scatter({ pts, xLabel = '← Left   Right →', yLabel, yZero = false }: {
+  pts: { along: number; lateral: number; sg: number; label: string }[]; xLabel?: string; yLabel: string; yZero?: boolean;
+}) {
+  const t = useTip();
+  if (!pts.length) return <p className="mute small">No shots with a finish position yet.</p>;
+  const W = 340, H = 260, P = 28;
+  const xs = pts.map((p) => p.lateral), ys = pts.map((p) => p.along);
+  const xm = Math.max(10, ...xs.map(Math.abs)) * 1.1;
+  const ylo = Math.min(...ys, yZero ? -10 : Infinity), yhi = Math.max(...ys, yZero ? 10 : -Infinity);
+  const pad = (yhi - ylo) * 0.1 || 10;
+  const [y0, y1] = [ylo - pad, yhi + pad];
+  const X = (v: number) => P + ((v + xm) / (2 * xm)) * (W - 2 * P);
+  const Y = (v: number) => H - P - ((v - y0) / (y1 - y0)) * (H - 2 * P);
+  const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+  const sdv = (a: number[]) => { const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, a.length - 1)); };
+  const col = (sg: number) => (sg > 0.05 ? C.pos : sg < -0.05 ? C.neg : '#8a8a8a');
+  return (
+    <div className="chart" onMouseLeave={t.clear}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Shot dispersion">
+        <line x1={X(0)} x2={X(0)} y1={P / 2} y2={H - P} stroke={C.grid} strokeDasharray="4 4" />
+        {yZero && <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} stroke={C.grid} strokeDasharray="4 4" />}
+        {pts.length >= 3 && <ellipse cx={X(mean(xs))} cy={Y(mean(ys))} rx={(sdv(xs) / (2 * xm)) * (W - 2 * P)} ry={(sdv(ys) / (y1 - y0)) * (H - 2 * P)} fill="#ffffff10" stroke="#ffffff55" />}
+        {pts.map((p, i) => (
+          <circle key={i} cx={X(p.lateral)} cy={Y(p.along)} r={5} fill={col(p.sg)} stroke="#191919" strokeWidth={2}
+            onMouseMove={(e) => t.at(e, <><b>{p.label}</b><br />{Math.abs(p.lateral).toFixed(0)} yd {p.lateral >= 0 ? 'right' : 'left'} · {p.along.toFixed(0)} yd<br />SG {p.sg >= 0 ? '+' : '−'}{Math.abs(p.sg).toFixed(2)}</>)} />
+        ))}
+        <text x={W / 2} y={H - 6} textAnchor="middle" className="ct-axis">{xLabel}</text>
+        <text x={4} y={12} className="ct-axis">{yLabel}</text>
+        <text x={4} y={Y(y1 - pad) + 3} className="ct-axis">{Math.round(y1 - pad)}</text>
+        <text x={4} y={Y(y0 + pad) + 3} className="ct-axis">{Math.round(y0 + pad)}</text>
+      </svg>
+      {t.el}
+      <div className="legend"><span><i className="sw" style={{ background: C.pos }} />gained</span><span><i className="sw" style={{ background: C.neg }} />lost</span><span><i className="sw" style={{ background: '#8a8a8a' }} />about even</span><span>ellipse = typical pattern (±1 SD)</span></div>
+    </div>
+  );
+}
+
+export function Spark({ values, w = 90, h = 26, invert = false }: { values: number[]; w?: number; h?: number; invert?: boolean }) {
+  if (values.length < 2) return null;
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * (w - 4) + 2},${invert ? 2 + ((v - lo) / span) * (h - 4) : h - 2 - ((v - lo) / span) * (h - 4)}`).join(' ');
+  return <svg width={w} height={h} aria-hidden="true"><polyline points={pts} fill="none" stroke={C.pos} strokeWidth={2} strokeLinejoin="round" /></svg>;
+}
+
+/** Simple histogram of values. */
+export function Histogram({ values, bins = 10, marker, unit }: { values: number[]; bins?: number; marker?: number; unit: string }) {
+  const t = useTip();
+  if (values.length < 2) return <p className="mute small">Need more shots.</p>;
+  const W = 340, H = 110, lo = Math.min(...values), hi = Math.max(...values), bw = (hi - lo) / bins || 1;
+  const counts = Array.from({ length: bins }, (_, i) => values.filter((v) => v >= lo + i * bw && (i === bins - 1 ? v <= hi : v < lo + (i + 1) * bw)).length);
+  const max = Math.max(...counts), cw = W / bins;
+  return (
+    <div className="chart" onMouseLeave={t.clear}>
+      <svg viewBox={`0 0 ${W} ${H + 16}`} width="100%" role="img" aria-label="Distance distribution">
+        {counts.map((c, i) => (
+          <g key={i} onMouseMove={(e) => t.at(e, <>{Math.round(lo + i * bw)}–{Math.round(lo + (i + 1) * bw)} {unit}<br />{c} shots</>)}>
+            <rect x={i * cw} y={0} width={cw} height={H} fill="transparent" />
+            <rect x={i * cw + 1} y={H - (c / max) * H} width={cw - 2} height={(c / max) * H} rx={3} fill={C.pos} />
+          </g>
+        ))}
+        {marker != null && <line x1={((marker - lo) / (hi - lo || 1)) * W} x2={((marker - lo) / (hi - lo || 1)) * W} y1={0} y2={H} stroke="#fff" strokeDasharray="3 3" />}
+        <text x={0} y={H + 13} className="ct-axis">{Math.round(lo)}</text>
+        <text x={W} y={H + 13} textAnchor="end" className="ct-axis">{Math.round(hi)} {unit}</text>
+      </svg>
+      {t.el}
+    </div>
+  );
+}

@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import L from '../lib/leaflet';
-import type { Course, Hole, LL } from '../lib/types';
+import type { Course, Hole, LL, Round } from '../lib/types';
+import { passport, scopedRounds } from '../lib/insights';
+import { Spark } from '../components/Charts';
 import { distYd, uid } from '../lib/geo';
 import { demoCourse } from '../lib/demo';
 import { DEFAULT_IMAGERY, imageryLayer } from '../lib/imagery';
 import { importCourse, searchCourses, type PlaceHit } from '../lib/osm';
 
-export default function CoursesView({ courses, onAdd, onUpdate, onDelete, onPlay }: {
-  courses: Course[]; onAdd: (c: Course) => void; onUpdate: (c: Course) => void; onDelete: (id: string) => void; onPlay: (c: Course) => void;
+export default function CoursesView({ courses, rounds, onAdd, onUpdate, onDelete, onPlay }: {
+  courses: Course[]; rounds: Round[]; onAdd: (c: Course) => void; onUpdate: (c: Course) => void; onDelete: (id: string) => void; onPlay: (c: Course) => void;
 }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<PlaceHit[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState<Course | null>(null);
+  const [season, setSeason] = useState<string>('all');
+  const years = [...new Set(rounds.map((r) => r.date.slice(0, 4)))].sort().reverse();
+  const pp = passport(courses, scopedRounds(courses, season === 'all' ? rounds : rounds.filter((r) => r.date.startsWith(season)), 0));
+  const ppBy = new Map(pp.byCourse.map((x) => [x.course.id, x]));
+  const ordered = [...courses].sort((a, b) => (ppBy.get(b.id)?.rounds ?? 0) - (ppBy.get(a.id)?.rounds ?? 0));
 
   const search = async () => {
     setErr(null); setBusy('Searching…');
@@ -35,6 +42,18 @@ export default function CoursesView({ courses, onAdd, onUpdate, onDelete, onPlay
   return (
     <div className="page">
       <h1>Courses</h1>
+      {rounds.length > 0 && (
+        <section className="card">
+          <div className="card-h"><h2>Golf passport</h2>
+            <div className="seg">{['all', ...years].map((y) => <button key={y} className={season === y ? 'on' : ''} onClick={() => setSeason(y)}>{y === 'all' ? 'All seasons' : y}</button>)}</div></div>
+          <div className="tiles">
+            <div className="tile"><div className="tile-v">{pp.courses}</div><div className="tile-l">courses</div></div>
+            <div className="tile"><div className="tile-v">{pp.rounds}</div><div className="tile-l">rounds</div></div>
+            <div className="tile"><div className="tile-v">{pp.holes.toLocaleString()}</div><div className="tile-l">holes</div></div>
+            <div className="tile"><div className="tile-v">{pp.shots.toLocaleString()}</div><div className="tile-l">shots</div></div>
+          </div>
+        </section>
+      )}
       <section className="card">
         <h2>Find a course (OpenStreetMap)</h2>
         <div className="row">
@@ -54,18 +73,26 @@ export default function CoursesView({ courses, onAdd, onUpdate, onDelete, onPlay
         <p className="fine">Hole lines, greens, bunkers and water come from OSM's golf tags. Coverage varies: if a course imports without holes, build it manually (2 taps per hole).</p>
       </section>
 
-      {courses.map((c) => (
+      {ordered.map((c) => { const p = ppBy.get(c.id); return (
         <section key={c.id} className="card course-card">
           <div className="card-h">
             <div><h2>{c.name}</h2><div className="mute">{c.holes.length} holes · par {c.holes.reduce((a, h) => a + h.par, 0)} · {c.holes.reduce((a, h) => a + Math.round(distYd(h.tee, h.green)), 0)} yd · {c.source}</div></div>
             <button className="btn primary" onClick={() => onPlay(c)} disabled={!c.holes.length}>Play</button>
           </div>
+          {p && (
+            <div className="pp-row">
+              <div><span className="mute small">Avg</span><b>{p.avg != null ? p.avg.toFixed(1) : '–'}</b></div>
+              <div><span className="mute small">Best</span><b>{p.best ? `${p.best.s.score}` : '–'}</b>{p.best && <span className="mute small"> {p.best.s.toPar >= 0 ? '+' : ''}{p.best.s.toPar}</span>}</div>
+              <div><span className="mute small">Rounds</span><b>{p.rounds}</b></div>
+              <div className="pp-spark">{p.trend.length > 1 && <><span className="mute small">Scoring trend</span><Spark values={p.trend} invert /></>}</div>
+            </div>
+          )}
           <div className="row">
             <button className="btn sm" onClick={() => setEditing(c)}>Edit</button>
             <button className="btn sm danger" onClick={() => { if (confirm(`Delete ${c.name}?`)) onDelete(c.id); }}>Delete</button>
           </div>
         </section>
-      ))}
+      ); })}
     </div>
   );
 }

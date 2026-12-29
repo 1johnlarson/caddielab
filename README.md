@@ -29,11 +29,21 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 - Live per-shot and per-hole strokes gained; scorecard with birdie/bogey markings, FIR, GIR, penalties
 - Quick-score mode for holes you don't want to track shot by shot
 
-**Post-round and trends**
-- Score, SG total, putts, fairways, GIR, scrambling, penalties, scoring mix
-- SG by category (off the tee, approach, around the green, putting) and SG by hole
-- Best/costliest shots, full shot-by-shot table
-- Multi-round trends: SG per 18 by category, score to par, club distances, putting by distance bucket
+**Player (dashboard)**
+- Goal handicap and analysis window (last 5 / 10 / 20 / all rounds)
+- Scoring average, trend, and strokes per round away from your goal
+- Strokes gained by category, graded as a handicap equivalent, with a "focus" category and trends; tap any category for a drill-down (by lie, by distance, approach result grid long/short/left/right, dispersion, club performance)
+- Where to focus: the 3 situations (e.g. 10–16 ft putts, 15–20 yds from rough, driving penalties) that cost the most versus your goal, with a practice drill for each
+- Mental game (bounce-back after a double), career highlights, scoring mix, SG trend chart
+
+**Clubs**
+- Smart distance (median), typical window, longest, left/right bias, SG per shot; compare two clubs
+- Club detail: dispersion plot, distance distribution, distance by lie, recent shots
+
+**Activity (rounds)**
+- Searchable round cards: score, vs goal, FWY, GIR, up-and-down, putts, D/A/S/P strokes-gained bars
+- Round story: auto summary, weather, distance played, MVP club, cumulative-SG round arc, best stretch and rough patch, per-category handicap grade, tee-shot misses, median/longest drive, best and costliest shots, every shot
+- Replay or edit any round hole by hole
 
 **Courses**
 - Import from OpenStreetMap (search by name or "near me"): holes, par, handicap, greens, bunkers, water
@@ -49,6 +59,7 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 | Elevation | Open-Meteo elevation API (Copernicus GLO-90 DEM) |
 
 ## What is approximate (read this)
+- **Handicap grades and goal benchmarks** use an approximate model: strokes lost to Tour per 18 ≈ handicap + 3, split 25/40/17/18 % across driving, approach, short game, putting. Treat a grade as ±3 handicap.
 - **SG baseline**: approximate PGA Tour expected-strokes values after Mark Broadie's published tables, typed in from memory of those tables. They are not an official dataset. Treat SG to about ±0.05 per shot. Amateur SG vs Tour is negative by design. The *category split* is the useful signal.
 - **Plays-like**: rules of thumb, not ball-flight physics. +1 yd per yd of rise; +1%/mph headwind and −0.5%/mph tailwind; −1% per 10 °F above 70 °F.
 - **Elevation** is a ~90 m grid: fine for an uphill hole, blind to green contours.

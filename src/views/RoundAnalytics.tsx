@@ -3,7 +3,9 @@ import type { Course, Round, Settings } from '../lib/types';
 import { PENALTY_INFO } from '../lib/types';
 import { holeSG, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { fmtDist } from '../lib/geo';
-import { DivergingBars, DivergingColumns, Tile } from '../components/Charts';
+import { DivergingBars, DivergingColumns, LineChart, Tile } from '../components/Charts';
+import { fmtHcp, roundStory, upAndDown } from '../lib/insights';
+import { weatherLabel } from '../lib/weather';
 import Scorecard from '../components/Scorecard';
 
 const f2 = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
@@ -23,6 +25,10 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
   })));
   const worst = [...shots].sort((a, b) => a.sg - b.sg).slice(0, 3);
   const best = [...shots].sort((a, b) => b.sg - a.sg).slice(0, 3);
+  const story = roundStory(course, round, rs, settings.goalHcp ?? 10);
+  const ud = upAndDown(course, round);
+  const CATN = { OTT: 'Driving', APP: 'Approach', ARG: 'Short game', PUTT: 'Putting' } as const;
+  const med = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
   const scrambleChances = rs.perHole.filter((h) => h.gir === false).length;
   const scrambles = rs.perHole.filter((h) => h.gir === false && h.toPar != null && h.toPar <= 0).length;
 
@@ -32,6 +38,22 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
         <button className="icon-btn" onClick={onBack}>‹</button>
         <div><h1>{round.courseName}</h1><div className="mute">{new Date(round.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}{round.finished ? '' : ' · in progress'}</div></div>
       </header>
+
+      {rs.holesPlayed > 0 && (
+        <section className="card story">
+          <div className="mute small">Round story</div>
+          <div className="story-h"><b className="story-score">{rs.score}</b><span className="mute">{toPar(rs.toPar)}</span><h2>{story.persona}</h2></div>
+          <p className="mute small">
+            {round.weather ? `${Math.round(round.weather.tempF)}° · ${Math.round(round.weather.windMph)} mph wind · ${weatherLabel(round.weather.code)} · ` : ''}
+            Distance played: {Math.round(story.distancePlayed).toLocaleString()} yd
+            {story.vsGoal != null && <> · <b className={story.vsGoal >= 0 ? 'pos' : 'neg'}>{story.vsGoal >= 0 ? '+' : '−'}{Math.abs(story.vsGoal).toFixed(1)}</b> strokes vs goal</>}
+          </p>
+          <p>{story.summary}</p>
+          <div className="tiles">
+            <Tile label="UP/DN" value={pct(ud.ok, ud.ch)} sub={`${ud.ok}/${ud.ch}`} />
+          </div>
+        </section>
+      )}
 
       <div className="tiles">
         <Tile label="Score" value={rs.holesPlayed ? rs.score : '–'} sub={rs.holesPlayed ? `${toPar(rs.toPar)} · ${rs.holesPlayed} holes` : 'no holes'} />
@@ -55,6 +77,47 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
         )}
         <p className="fine">Baseline: approximate PGA Tour expected strokes (after Broadie). Negative = lost strokes vs a Tour player from the same spots.</p>
       </section>
+
+      {story.mvp && (
+        <section className="card">
+          <h2>Club performance</h2>
+          <p>{story.mvp.sg >= 0 ? <>Your <b>{story.mvp.club}</b> was MVP today</> : <>Your best club today was the <b>{story.mvp.club}</b></>} ({story.mvp.n} shots, <b className={story.mvp.sg >= 0 ? 'pos' : 'neg'}>{f2(story.mvp.sg)}</b>).</p>
+          {story.clubs.slice(1).map((c) => <div key={c.club} className="shot-row"><span>{c.club} <span className="mute small">{c.n} shots</span></span><b className={c.sg >= 0 ? 'pos' : 'neg'}>{f2(c.sg)}</b></div>)}
+        </section>
+      )}
+
+      {rs.trackedHoles > 0 && (
+        <section className="card">
+          <h2>Round arc · cumulative strokes gained</h2>
+          <LineChart xs={course.holes.map((h) => String(h.number))} series={[{ name: 'Cumulative SG', values: story.arc }]} yFmt={(v) => v.toFixed(1)} />
+          <div className="two-col">
+            {story.bestW.i >= 0 && <div><span className="mute small">Best stretch</span><br /><b>Holes {course.holes[story.bestW.i].number}–{course.holes[story.bestW.i + 2].number}</b> <span className={story.bestW.v >= 0 ? 'pos' : 'neg'}>{f2(story.bestW.v)}</span></div>}
+            {story.worstW.i >= 0 && <div><span className="mute small">Rough patch</span><br /><b>Holes {course.holes[story.worstW.i].number}–{course.holes[story.worstW.i + 2].number}</b> <span className={story.worstW.v >= 0 ? 'pos' : 'neg'}>{f2(story.worstW.v)}</span></div>}
+          </div>
+        </section>
+      )}
+
+      {rs.trackedHoles > 0 && (
+        <section className="card">
+          <h2>How each part of your game graded</h2>
+          {story.gradeCat.map((g) => (
+            <div key={g.c} className="shot-row"><span><b>{CATN[g.c]}</b><br /><span className="mute small">played like a {fmtHcp(g.hcp)} handicap</span></span><b className={g.sg >= 0 ? 'pos' : 'neg'}>{f2(g.sg)}</b></div>
+          ))}
+          <p className="fine">Handicap grades use an approximate model (±3 hcp).</p>
+        </section>
+      )}
+
+      {story.drives.length > 0 && (
+        <section className="card">
+          <h2>Driving</h2>
+          <div className="tiles">
+            <Tile label="Miss left" value={story.tee.ml} /><Tile label="Fairway" value={story.tee.fw} /><Tile label="Miss right" value={story.tee.mr} />
+            <Tile label="Median drive" value={Math.round(med(story.drives))} sub="yd" /><Tile label="Longest" value={Math.round(Math.max(...story.drives))} sub="yd" />
+          </div>
+          {story.tee.mr > story.tee.ml + 1 && <p className="small">Your miss is right: aim down the left edge and let it work back.</p>}
+          {story.tee.ml > story.tee.mr + 1 && <p className="small">Your miss is left: aim down the right edge.</p>}
+        </section>
+      )}
 
       <section className="card">
         <h2>Strokes gained by hole</h2>
@@ -91,7 +154,7 @@ export default function RoundAnalytics({ course, round, settings, onBack, onResu
       )}
 
       <div className="act-row">
-        <button className="btn" onClick={onResume}>{round.finished ? 'Edit round' : 'Resume round'}</button>
+        <button className="btn" onClick={onResume}>{round.finished ? 'Replay / edit round' : 'Resume round'}</button>
         <button className="btn danger" onClick={() => { if (confirm('Delete this round?')) onDelete(); }}>Delete</button>
       </div>
     </div>

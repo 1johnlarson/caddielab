@@ -166,7 +166,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   };
   const goGreen = () => {
     const ft = Math.max(1, Math.round(distYd(ball, pin) * 3));
-    setHole({ putts: hs.putts ?? 2, firstPuttFt: hs.firstPuttFt ?? (ft < 150 ? ft : 20) });
+    setHole({ putts: hs.putts ?? 2, firstPuttFt: hs.firstPuttFt ?? (ft < 150 ? ft : 20), greenPos: ball });
     setPanel('putt');
   };
   const holeOut = (chipIn = false) => {

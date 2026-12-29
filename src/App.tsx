@@ -1,29 +1,35 @@
 import { useMemo, useRef, useState } from 'react';
 import { useAppData, newRound } from './lib/store';
-import type { Course, Round } from './lib/types';
-import { roundStats } from './lib/sg';
+import type { Course, Round, Settings } from './lib/types';
+import { roundStats, SG_CATS, type SGCat } from './lib/sg';
 import { clubDistances } from './lib/clubs';
+import { goalSG, upAndDown } from './lib/insights';
 import PlayView from './views/PlayView';
 import RoundAnalytics from './views/RoundAnalytics';
-import StatsView from './views/StatsView';
 import CoursesView from './views/CoursesView';
-import { Tile } from './components/Charts';
+import PlayerView, { CategoryView } from './views/PlayerView';
+import ClubsView from './views/ClubsView';
 import { demoCourse } from './lib/demo';
 import './App.css';
 
-type Tab = 'home' | 'play' | 'rounds' | 'stats' | 'courses';
+type Tab = 'player' | 'clubs' | 'courses' | 'activity' | 'play';
 const toPar = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
+const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : '–');
 
 export default function App() {
   const [data, setData] = useAppData();
-  const [tab, setTab] = useState<Tab>(data.activeRoundId ? 'play' : 'home');
+  const [tab, setTab] = useState<Tab>(data.activeRoundId ? 'play' : 'player');
   const [viewRound, setViewRound] = useState<string | null>(null);
+  const [cat, setCat] = useState<SGCat | null>(null);
+  const [q, setQ] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const clubDist = useMemo(() => clubDistances(data.courses, data.rounds), [data.courses, data.rounds]);
   const courseOf = (r: Round) => data.courses.find((c) => c.id === r.courseId);
   const active = data.rounds.find((r) => r.id === data.activeRoundId);
   const activeCourse = active && courseOf(active);
+  const setSettings = (s: Settings) => setData((d) => ({ ...d, settings: s }));
+  const goal = data.settings.goalHcp ?? 10;
 
   const upsertRound = (r: Round) => setData((d) => ({ ...d, rounds: d.rounds.map((x) => (x.id === r.id ? r : x)) }));
   const startRound = (c: Course) => {
@@ -44,9 +50,9 @@ export default function App() {
   if (tab === 'play' && active && activeCourse) {
     return (
       <PlayView key={active.id} course={activeCourse} round={active} settings={data.settings} clubDist={clubDist}
-        onRound={upsertRound} onSettings={(s) => setData((d) => ({ ...d, settings: s }))}
-        onExit={() => setTab('home')}
-        onFinish={() => { upsertRound({ ...active, finished: true }); setData((d) => ({ ...d, activeRoundId: null })); setViewRound(active.id); setTab('rounds'); }} />
+        onRound={upsertRound} onSettings={setSettings}
+        onExit={() => setTab('player')}
+        onFinish={() => { upsertRound({ ...active, finished: true }); setData((d) => ({ ...d, activeRoundId: null })); setViewRound(active.id); setTab('activity'); }} />
     );
   }
 
@@ -54,80 +60,92 @@ export default function App() {
   const rvCourse = rv && courseOf(rv);
   const recent = [...data.rounds].sort((a, b) => b.date.localeCompare(a.date));
 
+  const startCard = active ? (
+    <section className="card hero">
+      <div><div className="mute">Round in progress</div><h2>{active.courseName}</h2></div>
+      <button className="btn primary big" onClick={() => setTab('play')}>Resume round</button>
+    </section>
+  ) : (
+    <section className="card hero">
+      <div><div className="mute">Ready to play?</div><h2>{data.courses.length ? 'Start a round' : 'Add your first course'}</h2></div>
+      <div className="row wrap">
+        {data.courses.slice(-3).map((c) => <button key={c.id} className="btn primary" onClick={() => startRound(c)}>Play {c.name}</button>)}
+        {!data.courses.length && <button className="btn primary" onClick={() => { const c = demoCourse(); addCourse(c); startRound(c); }}>Try the demo course</button>}
+        <button className="btn" onClick={() => setTab('courses')}>Find a course</button>
+      </div>
+    </section>
+  );
+
   let body;
-  if (tab === 'rounds' && rv && rvCourse) {
+  if (tab === 'activity' && rv && rvCourse) {
     body = <RoundAnalytics course={rvCourse} round={rv} settings={data.settings} onBack={() => setViewRound(null)}
       onResume={() => { setData((d) => ({ ...d, activeRoundId: rv.id })); setTab('play'); }}
       onDelete={() => { setData((d) => ({ ...d, rounds: d.rounds.filter((x) => x.id !== rv.id), activeRoundId: d.activeRoundId === rv.id ? null : d.activeRoundId })); setViewRound(null); }} />;
-  } else if (tab === 'rounds') {
+  } else if (tab === 'activity') {
+    const list = recent.filter((r) => !q || r.courseName.toLowerCase().includes(q.toLowerCase()));
     body = (
       <div className="page">
-        <h1>Rounds</h1>
-        {!recent.length && <p className="mute">No rounds yet.</p>}
-        {recent.map((r) => {
-          const c = courseOf(r); const s = c && roundStats(c, r);
+        <h1>My activity</h1>
+        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search courses…" />
+        {!list.length && <p className="mute">No rounds yet.</p>}
+        {list.map((r) => {
+          const c = courseOf(r); if (!c) return null;
+          const s = roundStats(c, r); const ud = upAndDown(c, r);
+          const vsGoal = s.trackedHoles ? s.sgTotal - goalSG(goal) * (s.trackedHoles / 18) : null;
+          const maxAbs = Math.max(1, ...SG_CATS.map((k) => Math.abs(s.sg[k])));
           return (
-            <button key={r.id} className="card round-row" onClick={() => setViewRound(r.id)}>
-              <div><b>{r.courseName}</b><div className="mute">{new Date(r.date).toLocaleDateString()} · {s?.holesPlayed ?? 0} holes{r.finished ? '' : ' · in progress'}</div></div>
-              <div className="rr-score"><b>{s?.holesPlayed ? s.score : '–'}</b><span>{s?.holesPlayed ? toPar(s.toPar) : ''}</span></div>
-              <div className={`rr-sg ${s && s.sgTotal >= 0 ? 'pos' : 'neg'}`}>{s?.trackedHoles ? `SG ${s.sgTotal >= 0 ? '+' : '−'}${Math.abs(s.sgTotal).toFixed(1)}` : ''}</div>
+            <button key={r.id} className="card act-card" onClick={() => setViewRound(r.id)}>
+              <div className="act-top">
+                <div><b>{r.courseName}</b><div className="mute small">{new Date(r.date).toLocaleDateString()} · {s.holesPlayed} holes{r.finished ? '' : ' · in progress'}</div></div>
+                <div className="rr-score"><b>{s.holesPlayed ? s.score : '–'}</b><span>{s.holesPlayed ? toPar(s.toPar) : ''}</span></div>
+              </div>
+              <div className="act-stats">
+                {vsGoal != null && <div><b className={vsGoal >= 0 ? 'pos' : 'neg'}>{vsGoal >= 0 ? '+' : '−'}{Math.abs(vsGoal).toFixed(1)}</b><span>vs goal</span></div>}
+                <div><b>{pct(s.firHit, s.firChances)}</b><span>FWY</span></div>
+                <div><b>{pct(s.girHit, s.girChances)}</b><span>GIR</span></div>
+                <div><b>{pct(ud.ok, ud.ch)}</b><span>UP&amp;DN</span></div>
+                <div><b>{s.puttHoles ? s.putts : '–'}</b><span>PUTTS</span></div>
+                {s.trackedHoles > 0 && (
+                  <div className="dasp" title="Strokes gained: Driving, Approach, Short game, Putting">
+                    {SG_CATS.map((k) => <i key={k} className={s.sg[k] >= 0 ? 'up' : 'down'} style={{ height: `${8 + (Math.abs(s.sg[k]) / maxAbs) * 14}px` }}><em>{({ OTT: 'D', APP: 'A', ARG: 'S', PUTT: 'P' })[k]}</em></i>)}
+                  </div>
+                )}
+              </div>
             </button>
           );
         })}
       </div>
     );
-  } else if (tab === 'stats') {
-    body = <StatsView courses={data.courses} rounds={data.rounds} clubDist={clubDist} settings={data.settings} />;
-  } else if (tab === 'courses' || (tab === 'play' && !active)) {
-    body = <CoursesView courses={data.courses} onAdd={addCourse}
+  } else if (tab === 'clubs') {
+    body = <ClubsView courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} />;
+  } else if (tab === 'courses') {
+    body = <CoursesView courses={data.courses} rounds={data.rounds} onAdd={addCourse}
       onUpdate={(c) => setData((d) => ({ ...d, courses: d.courses.map((x) => (x.id === c.id ? c : x)) }))}
       onDelete={(id) => setData((d) => ({ ...d, courses: d.courses.filter((x) => x.id !== id) }))}
       onPlay={startRound} />;
+  } else if (tab === 'play') {
+    body = <div className="page"><h1>Play</h1>{startCard}</div>;
+  } else if (cat) {
+    body = <CategoryView cat={cat} courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} onCat={setCat} onBack={() => setCat(null)} />;
   } else {
-    const last = recent.find((r) => r.finished);
-    const lc = last && courseOf(last); const ls = lc && last ? roundStats(lc, last) : null;
     body = (
-      <div className="page">
-        <h1 className="brand">CaddieLab</h1>
-        {active ? (
-          <section className="card hero">
-            <div><div className="mute">Round in progress</div><h2>{active.courseName}</h2></div>
-            <button className="btn primary big" onClick={() => setTab('play')}>Resume round</button>
-          </section>
-        ) : (
-          <section className="card hero">
-            <div><div className="mute">Ready to play?</div><h2>{data.courses.length ? 'Pick a course' : 'Add your first course'}</h2></div>
-            <div className="row wrap">
-              {data.courses.slice(-3).map((c) => <button key={c.id} className="btn primary" onClick={() => startRound(c)}>Play {c.name}</button>)}
-              {!data.courses.length && <button className="btn primary" onClick={() => { const c = demoCourse(); addCourse(c); startRound(c); }}>Try the demo course</button>}
-              <button className="btn" onClick={() => setTab('courses')}>Find a course</button>
+      <>
+        <PlayerView courses={data.courses} rounds={data.rounds} settings={data.settings} onSettings={setSettings} onCat={setCat} header={startCard} />
+        <div className="page" style={{ paddingTop: 0 }}>
+          <section className="card">
+            <h2>Settings</h2>
+            <div className="row"><span>Units</span>
+              <div className="seg">{(['yd', 'm'] as const).map((x) => <button key={x} className={data.settings.units === x ? 'on' : ''} onClick={() => setSettings({ ...data.settings, units: x })}>{x === 'yd' ? 'Yards' : 'Meters'}</button>)}</div></div>
+            <label className="row"><input type="checkbox" checked={data.settings.showHazards} onChange={(e) => setSettings({ ...data.settings, showHazards: e.target.checked })} /> Show bunker / water outlines</label>
+            <div className="row">
+              <button className="btn sm" onClick={exportData}>Export data</button>
+              <button className="btn sm" onClick={() => fileRef.current?.click()}>Import data</button>
+              <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
             </div>
+            <p className="fine">Everything is stored locally in this browser. Nothing is uploaded.</p>
           </section>
-        )}
-        {ls && last && (
-          <section className="card" onClick={() => { setViewRound(last.id); setTab('rounds'); }}>
-            <div className="card-h"><h2>Last round · {last.courseName}</h2><span className="link">Details ›</span></div>
-            <div className="tiles">
-              <Tile label="Score" value={ls.score} sub={toPar(ls.toPar)} />
-              <Tile label="SG total" value={ls.trackedHoles ? `${ls.sgTotal >= 0 ? '+' : '−'}${Math.abs(ls.sgTotal).toFixed(1)}` : '–'} />
-              <Tile label="Putts" value={ls.putts} />
-              <Tile label="GIR" value={ls.girChances ? `${Math.round((100 * ls.girHit) / ls.girChances)}%` : '–'} />
-            </div>
-          </section>
-        )}
-        <section className="card">
-          <h2>Settings</h2>
-          <div className="row"><span>Units</span>
-            <div className="seg">{(['yd', 'm'] as const).map((x) => <button key={x} className={data.settings.units === x ? 'on' : ''} onClick={() => setData((d) => ({ ...d, settings: { ...d.settings, units: x } }))}>{x === 'yd' ? 'Yards' : 'Meters'}</button>)}</div></div>
-          <label className="row"><input type="checkbox" checked={data.settings.showHazards} onChange={(e) => setData((d) => ({ ...d, settings: { ...d.settings, showHazards: e.target.checked } }))} /> Show bunker / water outlines</label>
-          <div className="row">
-            <button className="btn sm" onClick={exportData}>Export data</button>
-            <button className="btn sm" onClick={() => fileRef.current?.click()}>Import data</button>
-            <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
-          </div>
-          <p className="fine">Everything is stored locally in this browser. Nothing is uploaded.</p>
-        </section>
-      </div>
+        </div>
+      </>
     );
   }
 
@@ -135,8 +153,8 @@ export default function App() {
     <div className="shell">
       <main>{body}</main>
       <nav className="tabbar">
-        {([['home', '⌂', 'Home'], ['play', '⛳', 'Play'], ['rounds', '▤', 'Rounds'], ['stats', '◔', 'Stats'], ['courses', '⚑', 'Courses']] as [Tab, string, string][]).map(([t, i, l]) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => { setTab(t); if (t !== 'rounds') setViewRound(null); }}><span>{i}</span>{l}</button>
+        {([['player', '◉', 'Player'], ['clubs', '⚲', 'Clubs'], ['courses', '⚑', 'Courses'], ['activity', '▤', 'Activity'], ['play', '⛳', active ? 'Resume' : 'Start round']] as [Tab, string, string][]).map(([t, i, l]) => (
+          <button key={t} className={`${tab === t ? 'on' : ''} ${t === 'play' ? 'play-tab' : ''}`} onClick={() => { setTab(t); if (t !== 'activity') setViewRound(null); if (t !== 'player') setCat(null); }}><span>{i}</span>{l}</button>
         ))}
       </nav>
     </div>
