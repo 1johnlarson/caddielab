@@ -58,6 +58,7 @@ export interface ShotSG {
   strokes: number; // 1 + penalties (putting: number of putts)
   sg: number;
   traveledYd?: number;
+  provisional?: boolean; // scored against the ball's current spot; final once the next shot is hit
 }
 
 export const DEFAULT_FIRST_PUTT_FT = 20;
@@ -83,36 +84,57 @@ export function strokesSoFar(hs: HoleScore): number {
  * Per-shot strokes gained for one hole. Only meaningful for completed holes with tracked shots.
  * A full shot ends at the next shot's start, on the green at the first-putt distance, or in the hole.
  */
-export function holeSG(hole: Hole, hs: HoleScore): ShotSG[] {
-  if (hs.shots.length === 0 || !(hs.holed || hs.putts != null)) return [];
+/** Expected strokes at a spot, with distance always given in yards (green converts to feet). */
+export function expectedAt(lie: Lie, yd: number): number {
+  return lie === 'green' ? expected('green', yd * 3) : expected(lie, yd);
+}
+
+export interface LiveBall { ball: LL; lie: Lie }
+
+/**
+ * Per-shot strokes gained for one hole.
+ * A full shot ends at the next shot's start, on the green at the first-putt distance, or in the hole.
+ * With `live`, the latest shot of an unfinished hole is scored against where the ball sits now
+ * (marked provisional) as soon as the ball has been moved off the spot it was struck from.
+ */
+export function holeSG(hole: Hole, hs: HoleScore, live?: LiveBall): ShotSG[] {
+  if (hs.shots.length === 0) return [];
+  const complete = hs.holed || hs.putts != null;
   const pin = pinOf(hole, hs);
   const out: ShotSG[] = [];
   const putts = hs.putts ?? 0;
   const firstFt = hs.firstPuttFt ?? DEFAULT_FIRST_PUTT_FT;
   hs.shots.forEach((s, i) => {
     const startDist = distYd(s.pos, pin);
-    const eStart = expected(s.lie, startDist);
+    const eStart = expectedAt(s.lie, startDist);
     const next = hs.shots[i + 1];
-    let eEnd: number, endDesc: string, traveled: number | undefined;
+    const sd = !!s.penalty && PENALTY_INFO[s.penalty].strokeAndDistance;
+    let eEnd: number, endDesc: string, traveled: number | undefined, provisional = false;
     if (next) {
       const nd = distYd(next.pos, pin);
-      eEnd = expected(next.lie, nd);
-      endDesc = `${next.lie} ${Math.round(nd)} yd`;
-      if (!s.penalty || !PENALTY_INFO[s.penalty].strokeAndDistance) traveled = distYd(s.pos, next.pos);
-    } else if (putts > 0) {
+      eEnd = expectedAt(next.lie, nd);
+      endDesc = next.lie === 'green' ? `green ${Math.round(nd * 3)} ft` : `${next.lie} ${Math.round(nd)} yd`;
+      if (!sd) traveled = distYd(s.pos, next.pos);
+    } else if (complete && putts > 0) {
       eEnd = expected('green', firstFt);
       endDesc = `green ${firstFt} ft`;
       traveled = Math.max(0, startDist - firstFt / 3);
-    } else {
+    } else if (complete) {
       eEnd = 0; endDesc = 'holed';
       traveled = startDist;
-    }
+    } else if (live && (sd || distYd(live.ball, s.pos) > 2)) {
+      const nd = sd ? startDist : distYd(live.ball, pin);
+      const lie = sd ? s.lie : live.lie;
+      eEnd = expectedAt(lie, nd);
+      endDesc = lie === 'green' ? `green ${Math.round(nd * 3)} ft` : `${lie} ${Math.round(nd)} yd`;
+      provisional = true;
+    } else return; // ball not placed yet
     const strokes = 1 + (s.penalty ? 1 : 0);
     const isTeeShot = i === 0 && hole.par >= 4;
     const cat: SGCat = isTeeShot ? 'OTT' : startDist > 30 ? 'APP' : 'ARG';
-    out.push({ shotIndex: i, cat, startLie: s.lie, startDist, endDesc, strokes, sg: eStart - eEnd - strokes, traveledYd: traveled });
+    out.push({ shotIndex: i, cat, startLie: s.lie, startDist, endDesc, strokes, sg: eStart - eEnd - strokes, traveledYd: traveled, provisional });
   });
-  if (putts > 0) {
+  if (complete && putts > 0) {
     // Sum of per-putt SG telescopes to E(first putt) - number of putts.
     out.push({ shotIndex: -1, cat: 'PUTT', startLie: 'green', startDist: firstFt, endDesc: 'holed', strokes: putts, sg: expected('green', firstFt) - putts });
   }
@@ -131,7 +153,7 @@ export function holeStats(hole: Hole, hs: HoleScore): HoleStats {
   const sgList = holeSG(hole, hs);
   const sg: Record<SGCat, number> = { OTT: 0, APP: 0, ARG: 0, PUTT: 0 };
   sgList.forEach((x) => (sg[x.cat] += x.sg));
-  const tracked = sgList.length > 0;
+  const tracked = sgList.length > 0 && (hs.holed || hs.putts != null);
   let fir: boolean | null = null, gir: boolean | null = null;
   if (tracked) {
     if (hole.par >= 4) {

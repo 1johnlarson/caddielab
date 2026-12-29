@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from '../lib/leaflet';
 import type { Course, Hole, LL, Shot } from '../lib/types';
 import { bearing } from '../lib/geo';
+import { imageryLayer, type ImagerySpec } from '../lib/imagery';
 
 export interface MapLabel { at: LL; html: string; cls?: string }
 
@@ -15,6 +16,7 @@ interface Props {
   labels: MapLabel[];
   showHazards: boolean;
   gpsActive: boolean;
+  imagery: ImagerySpec;
   onBall: (p: LL) => void;
   onTarget: (p: LL) => void;
   onPin: (p: LL) => void;
@@ -31,6 +33,7 @@ export default function HoleMap(p: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
+  const tiles = useRef<L.TileLayer | null>(null);
   const cb = useRef(p);
   cb.current = p;
 
@@ -40,9 +43,6 @@ export default function HoleMap(p: Props) {
       zoomControl: false, attributionControl: true, rotate: true, touchRotate: false, rotateControl: false,
       bearing: 0, maxZoom: 21, zoomSnap: 0.1, zoomDelta: 0.5, center: ll(cb.current.hole.tee), zoom: 16,
     } as L.MapOptions);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
-    }).addTo(m);
     const feat = L.layerGroup().addTo(m);
     const dyn = L.layerGroup().addTo(m);
     const mk = (cls: string, html: string, size: number, z: number, cbName: 'onBall' | 'onTarget' | 'onPin') => {
@@ -60,6 +60,15 @@ export default function HoleMap(p: Props) {
     map.current = m;
     return () => { m.remove(); map.current = null; };
   }, []);
+
+  // imagery source
+  const imgKey = JSON.stringify(p.imagery);
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    tiles.current?.remove();
+    tiles.current = imageryLayer(p.imagery).addTo(m);
+    tiles.current.bringToBack();
+  }, [imgKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // frame + rotate per hole: tee at bottom, green at top
   useEffect(() => {

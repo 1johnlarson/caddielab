@@ -5,7 +5,8 @@ import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot }
 import { CLUBS, PENALTY_INFO } from '../lib/types';
 import { bearing, destination, distYd, fmtDist, frontBack, pointInPoly, uid } from '../lib/geo';
 import { fetchElevations, fetchWeather, playsLike, weatherLabel } from '../lib/weather';
-import { holeSG, holeStats, pinOf, roundStats, SG_LABEL, strokesSoFar } from '../lib/sg';
+import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar } from '../lib/sg';
+import { DEFAULT_IMAGERY, findCaptures, imageryLabel, type Capture, type ImagerySpec } from '../lib/imagery';
 import { suggestClub, type ClubDist } from '../lib/clubs';
 
 interface Props {
@@ -45,7 +46,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   const [tapMode, setTapMode] = useState<'target' | 'ball'>('target');
   const [lieOverride, setLieOverride] = useState<Lie | null>(null);
   const [clubOverride, setClubOverride] = useState<Club | null>(null);
-  const [panel, setPanel] = useState<'shots' | 'putt' | 'card' | 'pen' | null>('shots');
+  const [panel, setPanel] = useState<'shots' | 'putt' | 'card' | 'pen' | 'img' | null>('shots');
   const [hint, setHint] = useState<string | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null);
 
@@ -59,6 +60,15 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
 
   const setHole = (patch: Partial<HoleScore>) => {
     const holes = round.holes.slice(); holes[hi] = { ...hs, ...patch }; onRound({ ...round, holes });
+  };
+
+  // ---------- imagery archive scan ----------
+  const [caps, setCaps] = useState<Capture[] | null>(null);
+  const [scan, setScan] = useState<string | null>(null);
+  const runScan = () => {
+    setScan('Checking Esri archive…'); setCaps([]);
+    findCaptures(hole.green, (f, n, t) => { setCaps(f); setScan(`Checked ${n} of ${t} releases`); })
+      .then(() => setScan(null)).catch((e) => setScan(`Archive unavailable: ${(e as Error).message}`));
   };
 
   // ---------- GPS ----------
@@ -174,16 +184,24 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
 
   // ---------- header numbers ----------
   const rs = roundStats(course, round);
-  const sgList = holeSG(hole, hs);
-  const hStats = holeStats(hole, hs);
+  const sgList = holeSG(hole, hs, { ball, lie });
   const sgByShot = new Map(sgList.map((x) => [x.shotIndex, x]));
+  const holeSgCat = SG_CATS.map((c) => ({ c, v: sgList.filter((x) => x.cat === c).reduce((a, x) => a + x.sg, 0), n: sgList.filter((x) => x.cat === c).length }));
+  const holeSgTotal = sgList.reduce((a, x) => a + x.sg, 0);
+  const holeDone = hs.holed || (hs.putts != null && !!hs.shots.length);
+  const roundSg = rs.sgTotal + (holeDone ? 0 : holeSgTotal); // completed holes + live current hole
+  const live = sgList.find((x) => x.provisional);
+  const lastShot = hs.shots[hs.shots.length - 1];
+  const expHere = expectedAt(lie, distYd(ball, pin));
+  const imagery: ImagerySpec = settings.imagery?.[course.id] ?? DEFAULT_IMAGERY;
+  const setImagery = (sp: ImagerySpec) => onSettings({ ...settings, imagery: { ...settings.imagery, [course.id]: sp } });
   const strokes = strokesSoFar(hs);
   const windRel = wx ? (wx.windFromDeg - bearing(hole.tee, hole.green) + 180 + 360) % 360 : 0; // arrow points where wind blows, relative to hole-up
 
   return (
     <div className="play">
       <HoleMap course={course} hole={hole} ball={ball} target={target} pin={pin} shots={hs.shots} labels={labels}
-        showHazards={settings.showHazards} gpsActive={gps}
+        showHazards={settings.showHazards} gpsActive={gps} imagery={imagery}
         onBall={setBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap} />
 
       {/* top bar */}
@@ -198,6 +216,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
         <div className="topar" title="Score to par">
           <div className="topar-v">{rs.holesPlayed ? toParFmt(rs.toPar) : '–'}</div>
           <div className="topar-l">thru {rs.holesPlayed}</div>
+          {(rs.trackedHoles > 0 || sgList.length > 0) && <div className={`topar-sg ${roundSg >= 0 ? 'pos' : 'neg'}`}>SG {sgFmt(roundSg)}</div>}
         </div>
       </header>
 
@@ -210,6 +229,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
           ⛰ Elev {settings.elevation ? (elev ? `${plPin.dropFt >= 0 ? '+' : ''}${Math.round(plPin.dropFt)} ft` : elevErr ? 'n/a' : '…') : 'off'}
         </button>
         <button className={`chip ${gps ? 'on' : ''}`} onClick={() => setGps(!gps)}>◎ GPS {gps ? 'on' : 'off'}</button>
+        <button className={`chip ${panel === 'img' ? 'on' : ''}`} onClick={() => setPanel(panel === 'img' ? 'shots' : 'img')}>🛰 {imageryLabel(imagery)}</button>
         <button className={`chip ${tapMode === 'ball' ? 'on warn' : ''}`} onClick={() => setTapMode(tapMode === 'ball' ? 'target' : 'ball')}>
           Tap: {tapMode === 'ball' ? 'ball' : 'target'}
         </button>
@@ -218,9 +238,13 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
 
       {/* green yardages */}
       <aside className="fcb">
-        <div className="fcb-r"><span>B</span><b>{fmtDist(fb.back, u)}</b></div>
-        <div className="fcb-r big"><span>C</span><b>{fmtDist(fb.center, u)}</b></div>
-        <div className="fcb-r"><span>F</span><b>{fmtDist(fb.front, u)}</b></div>
+        {lie === 'green' ? (
+          <div className="fcb-r big"><span>to pin</span><b>{Math.round(distYd(ball, pin) * 3)}<small> ft</small></b></div>
+        ) : (<>
+          <div className="fcb-r"><span>B</span><b>{fmtDist(fb.back, u)}</b></div>
+          <div className="fcb-r big"><span>C</span><b>{fmtDist(fb.center, u)}</b></div>
+          <div className="fcb-r"><span>F</span><b>{fb.front > 0 ? fmtDist(fb.front, u) : '–'}</b></div>
+        </>)}
         {adjusted && (
           <div className="fcb-pl" title="Plays-like breakdown (rules of thumb)">
             <div>plays <b>{fmtDist(plPin.total, u)}</b></div>
@@ -229,11 +253,19 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
             {settings.weatherAdj && wx && <div>temp {plPin.temp >= 0 ? '+' : ''}{plPin.temp.toFixed(0)}</div>}
           </div>
         )}
-        <div className="fcb-club">to target<br /><b>{suggested}</b></div>
+        <div className="fcb-club">{lie === 'green' ? <>on green<br /><b>putt</b></> : <>to target<br /><b>{suggested}</b></>}</div>
+        <div className="fcb-club" title="Tour players average this many strokes to hole out from the ball's spot and lie">tour avg<br /><b>{expHere.toFixed(2)}</b></div>
       </aside>
 
       {/* bottom sheet */}
       <section className="sheet">
+        {live && lastShot && (
+          <div className={`live-sg ${live.sg >= 0 ? 'pos' : 'neg'}`}>
+            <div><span className="mute">Shot {hs.shots.length} · {lastShot.club}{lastShot.penalty ? ' + penalty' : ''} → {live.endDesc}</span></div>
+            <b>{sgFmt(live.sg)}</b><span className="mute small">SG live</span>
+          </div>
+        )}
+
         <nav className="sheet-tabs">
           <button className={panel === 'shots' ? 'on' : ''} onClick={() => setPanel('shots')}>Shots ({strokes})</button>
           <button className={panel === 'putt' ? 'on' : ''} onClick={() => setPanel('putt')}>Putting</button>
@@ -256,9 +288,9 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
                   ))}
                 </div>
                 <div className="act-row">
-                  <button className="btn primary" onClick={hit}>Hit {club} from {lie}</button>
+                  <button className={`btn ${lie === 'green' ? '' : 'primary'}`} onClick={hit}>Hit {club} from {lie}</button>
                   <button className="btn" disabled={!hs.shots.length} onClick={() => setPanel('pen')}>Penalty</button>
-                  <button className={`btn ${onGreen ? 'accent' : ''}`} disabled={!hs.shots.length} onClick={goGreen}>On green</button>
+                  <button className={`btn ${lie === 'green' ? 'primary' : onGreen ? 'accent' : ''}`} disabled={!hs.shots.length} onClick={goGreen}>{lie === 'green' ? 'Putt out' : 'On green'}</button>
                   <button className="btn" disabled={!hs.shots.length} onClick={() => holeOut(true)} title="Holed from off the green">Holed</button>
                 </div>
               </>
@@ -281,7 +313,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
                       <span className="c">{s.club}</span>
                       <span className="l">{s.lie} · {fmtDist(distYd(s.pos, pin), u)}{u}</span>
                       {s.penalty && <span className="pen">+1 {PENALTY_INFO[s.penalty].label}</span>}
-                      <span className={`sg ${sg ? (sg.sg >= 0 ? 'pos' : 'neg') : ''}`}>{sg ? sgFmt(sg.sg) : ''}</span>
+                      <span className={`sg ${sg ? (sg.sg >= 0 ? 'pos' : 'neg') : ''} ${sg?.provisional ? 'prov' : ''}`} title={sg?.provisional ? 'Live: based on where the ball is now' : sg ? `${sg.endDesc}` : 'Place the ball to score this shot'}>{sg ? sgFmt(sg.sg) : '…'}</span>
                       {editShot === s.id && (
                         <div className="shot-edit" onClick={(e) => e.stopPropagation()}>
                           <select value={s.club} onChange={(e) => updateShot(s.id, { club: e.target.value as Club })}>{CLUBS.map((c) => <option key={c}>{c}</option>)}</select>
@@ -301,10 +333,11 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
                 )}
               </ol>
             )}
-            {hStats.tracked && (
+            {sgList.length > 0 && (
               <div className="hole-sg">
-                {(['OTT', 'APP', 'ARG', 'PUTT'] as const).filter((c) => sgList.some((x) => x.cat === c)).map((c) => (
-                  <span key={c}>{SG_LABEL[c]} <b className={hStats.sg[c] >= 0 ? 'pos' : 'neg'}>{sgFmt(hStats.sg[c])}</b></span>
+                <span>This hole <b className={holeSgTotal >= 0 ? 'pos' : 'neg'}>{sgFmt(holeSgTotal)}</b></span>
+                {holeSgCat.filter((x) => x.n).map(({ c, v }) => (
+                  <span key={c}>{SG_LABEL[c]} <b className={v >= 0 ? 'pos' : 'neg'}>{sgFmt(v)}</b></span>
                 ))}
               </div>
             )}
@@ -320,6 +353,29 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
               ))}
               <button className="btn" onClick={() => setPanel('shots')}>Cancel</button>
             </div>
+          </div>
+        )}
+
+        {panel === 'img' && (
+          <div className="sheet-body">
+            <div className="act-row wrap">
+              <button className={`btn ${imagery.kind === 'naip' ? 'accent' : ''}`} onClick={() => setImagery({ kind: 'naip' })}>Summer (USDA NAIP)<small>leaf-on · US only · slow to load</small></button>
+              <button className={`btn ${imagery.kind === 'esri' ? 'accent' : ''}`} onClick={() => setImagery({ kind: 'esri' })}>Esri latest<small>global · season varies</small></button>
+            </div>
+            <div className="act-row"><button className="btn" onClick={runScan} disabled={!!scan && !scan.startsWith('Archive')}>Find summer imagery in Esri archive</button></div>
+            {scan && <p className="mute small">{scan}</p>}
+            {caps && caps.length > 0 && (
+              <div className="cap-list">
+                {[...caps].sort((a, b) => Number(b.summer) - Number(a.summer) || b.date.localeCompare(a.date)).map((c) => (
+                  <button key={c.date} className={`list-row cap ${imagery.kind === 'wayback' && imagery.date === c.date ? 'sel' : ''}`}
+                    onClick={() => setImagery({ kind: 'wayback', release: c.release, date: c.date })}>
+                    <span><b>{new Date(c.date + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</b>{c.summer && <span className="tag">summer</span>}</span>
+                    <span className="mute small">{c.dateKnown ? `captured · ${c.resM ? `${c.resM} m` : ''} ${c.source ?? ''}` : 'release date (capture date unavailable)'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="fine">Saved per course. NAIP is flown in the growing season on purpose, so it is the most reliable "summer" view in the US. Archive dates are when the imagery was captured at this green.</p>
           </div>
         )}
 

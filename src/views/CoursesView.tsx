@@ -3,6 +3,7 @@ import L from '../lib/leaflet';
 import type { Course, Hole, LL } from '../lib/types';
 import { distYd, uid } from '../lib/geo';
 import { demoCourse } from '../lib/demo';
+import { DEFAULT_IMAGERY, imageryLayer } from '../lib/imagery';
 import { importCourse, searchCourses, type PlaceHit } from '../lib/osm';
 
 export default function CoursesView({ courses, onAdd, onUpdate, onDelete, onPlay }: {
@@ -83,7 +84,7 @@ function CourseEditor({ initial, onSave, onCancel }: { initial: Course; onSave: 
 
   useEffect(() => {
     const m = L.map(el.current!, { zoomControl: true, maxZoom: 21 });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery © Esri' }).addTo(m);
+    imageryLayer(DEFAULT_IMAGERY).addTo(m);
     grp.current = L.layerGroup().addTo(m);
     const h0 = initial.holes[0];
     if (h0) m.fitBounds(L.latLngBounds(initial.holes.flatMap((h) => [[h.tee.lat, h.tee.lng], [h.green.lat, h.green.lng]] as [number, number][])));

@@ -1,3 +1,4 @@
+import type { ImagerySpec } from './imagery';
 export type LL = { lat: number; lng: number };
 
 export type Lie = 'tee' | 'fairway' | 'rough' | 'sand' | 'recovery' | 'green';
@@ -90,4 +91,5 @@ export interface Settings {
   elevation: boolean;
   weatherAdj: boolean;
   showHazards: boolean;
+  imagery?: Record<string, ImagerySpec>; // per course id
 }
