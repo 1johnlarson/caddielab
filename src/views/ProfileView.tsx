@@ -3,6 +3,7 @@ import { playerProfile, PROFILE_MIN_ROUNDS, type Mean, type Rate } from '../lib/
 import { fmtHcp } from '../lib/insights';
 import { SG_LABEL } from '../lib/sg';
 
+const LIE_N: Record<string, string> = { tee: 'Tee (par 3s)', fairway: 'Fairway', rough: 'Rough', sand: 'Fairway bunker', recovery: 'Trees / recovery' };
 const MIN_N = 10; // a percentage is shown once it rests on this many tries
 const pc = (v: number) => `${Math.round(v * 100)}%`;
 const sgn = (v: number, d = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
@@ -64,7 +65,10 @@ export default function ProfileView({ courses, rounds, settings, onBack }: { cou
         <RateRow label="Par" r={p.dist.par} min={18} />
         <RateRow label="Bogey" r={p.dist.bogey} min={18} />
         <RateRow label="Double or worse" r={p.dist.double} min={18} />
-        <MeanRow label="Penalty strokes" m={p.penalties} fmt={(v) => v.toFixed(1)} min={1} />
+        <MeanRow label="Front 9 vs par" m={p.nines.front} fmt={(v) => sgn(v, 1)} min={2} />
+        <MeanRow label="Back 9 vs par" m={p.nines.back} fmt={(v) => sgn(v, 1)} min={2} />
+        {p.byHcp.some((x) => x.n) ? p.byHcp.map((x) => <MeanRow key={x.label} label={`${x.label} · avg vs par`} m={x} fmt={(v) => sgn(v, 2)} min={6} />)
+          : <p className="mute small">Scoring by hole difficulty needs hole handicaps (stroke index) on the course.</p>}
         {p.mental.bad >= 3 && <p className="mute small">After a double or worse you bounce back with par or better {pc(p.mental.bounce)} of the time ({p.mental.bad} chances).</p>}
       </section>
 
@@ -80,11 +84,16 @@ export default function ProfileView({ courses, rounds, settings, onBack }: { cou
       <section className="card">
         <h2>Approach</h2>
         <RateRow label="Greens in regulation" r={p.approach.gir} tour={0.67} />
-        <table className="data pr-table"><thead><tr><th>From (yd)</th><th>On green*</th><th>Left to pin</th><th>SG / shot</th></tr></thead>
+        <table className="data pr-table"><thead><tr><th>From (yd)</th><th>Hit green</th><th>Left to pin</th><th>SG / shot</th></tr></thead>
           <tbody>{p.approach.bands.map((b) => (
             <tr key={b.label} className={b.gir.n < 5 ? 'thin' : ''}><td>{b.label}</td><td>{b.gir.n ? `${pc(b.gir.p)} (${b.gir.k}/${b.gir.n})` : '–'}</td><td>{b.prox.n ? `${Math.round(b.prox.v)} ft` : '–'}</td><td>{b.gir.n ? sgn(b.sg) : '–'}</td></tr>
           ))}</tbody></table>
-        <p className="mute small">*In regulation. "Left to pin" is the first-putt distance after the approach.</p>
+        <h3 className="sub-h">By lie</h3>
+        <table className="data pr-table"><thead><tr><th>From</th><th>Hit green</th><th>Left to pin</th><th>Avg from</th></tr></thead>
+          <tbody>{p.appByLie.map((b) => (
+            <tr key={b.lie} className={b.gir.n < 5 ? 'thin' : ''}><td>{LIE_N[b.lie] ?? b.lie}</td><td>{pc(b.gir.p)} ({b.gir.k}/{b.gir.n})</td><td>{b.prox.n ? `${Math.round(b.prox.v)} ft` : '–'}</td><td>{Math.round(b.dist.v)} yd</td></tr>
+          ))}</tbody></table>
+        <p className="mute small">Every shot from 30–250 yd counts, lay-ups included. "Left to pin" is the first-putt distance when it found the green.</p>
       </section>
 
       <section className="card">
@@ -92,6 +101,38 @@ export default function ProfileView({ courses, rounds, settings, onBack }: { cou
         <RateRow label="Up and down" r={p.short.ud} tour={0.6} />
         <RateRow label="Sand saves" r={p.short.sand} tour={0.5} min={5} />
         <MeanRow label="Chip left to pin" m={p.short.chipProx} fmt={(v) => `${Math.round(v)}`} unit=" ft" min={5} />
+        <RateRow label="Chip-ins" r={p.chipping.chipIn} />
+        <h3 className="sub-h">Chipping · left to pin by distance and lie</h3>
+        <table className="data pr-table"><thead><tr><th>From (yd)</th><th>Fairway</th><th>Rough</th><th>Reached green</th></tr></thead>
+          <tbody>{p.chipping.rows.map((r) => {
+            const cell = (c: typeof r.all) => (c.n && c.prox.n ? <>{Math.round(c.prox.v)} ft <span className="mute">({c.n})</span></> : c.n ? <span className="mute">({c.n})</span> : '–');
+            return <tr key={r.label} className={r.all.n < 5 ? 'thin' : ''}><td>{r.label}</td><td>{cell(r.fairway)}</td><td>{cell(r.rough)}</td><td>{r.all.n ? pc(r.all.onGreen.p) : '–'}</td></tr>;
+          })}</tbody></table>
+        <p className="mute small">{p.chipping.n} chips and pitches so far. Bunker shots are below.</p>
+      </section>
+
+      <section className="card">
+        <h2>Bunkers</h2>
+        <h3 className="sub-h">Greenside · within 30 yd</h3>
+        <RateRow label="Out in one" r={p.bunkers.greenside.out1} min={5} />
+        <RateRow label="Onto the green" r={p.bunkers.greenside.onGreen} min={5} />
+        <RateRow label="Sand saves" r={p.bunkers.greenside.save} tour={0.5} min={5} />
+        <MeanRow label="Left to pin" m={p.bunkers.greenside.prox} fmt={(v) => `${Math.round(v)}`} unit=" ft" min={3} />
+        <h3 className="sub-h">Fairway bunkers · over 30 yd</h3>
+        {p.bunkers.fairway.n ? (<>
+          <RateRow label="Reached the green" r={p.bunkers.fairway.onGreen} min={5} />
+          <p className="mute small">{p.bunkers.fairway.n} shots from an average {Math.round(p.bunkers.fairway.avgStart.v)} yd · <b className={p.bunkers.fairway.sgShot >= 0 ? 'pos' : 'neg'}>{sgn(p.bunkers.fairway.sgShot)}</b> strokes gained per shot.</p>
+        </>) : <p className="mute small">No fairway-bunker shots yet.</p>}
+      </section>
+
+      <section className="card">
+        <h2>Penalties</h2>
+        <MeanRow label="Penalty strokes per 18" m={p.penalties} fmt={(v) => v.toFixed(1)} min={1} />
+        {p.penByType.length ? (
+          <table className="data pr-table"><thead><tr><th>Type</th><th>Times</th><th>Per 18</th><th>Strokes lost / 18*</th></tr></thead>
+            <tbody>{p.penByType.map((x) => <tr key={x.type}><td>{x.label}</td><td>{x.n}{x.tee ? <span className="mute"> ({x.tee} off tee)</span> : ''}</td><td>{x.per18.toFixed(1)}</td><td className="neg">{sgn(x.lost18, 1)}</td></tr>)}</tbody></table>
+        ) : <p className="mute small">No penalties recorded. Nice.</p>}
+        <p className="mute small">*Strokes gained on the shots that drew a penalty, penalty stroke included: what those swings cost compared with a Tour player's typical shot from the same spot.</p>
       </section>
 
       <section className="card">
