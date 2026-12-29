@@ -3,7 +3,7 @@ import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard, { scoreCls } from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
 import { CLUBS, PENALTY_INFO } from '../lib/types';
-import { distYd, pointInPoly, uid } from '../lib/geo';
+import { distYd, pinZone, pointInPoly, uid } from '../lib/geo';
 import { holeScore, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL } from '../lib/sg';
 import { DEFAULT_IMAGERY } from '../lib/imagery';
 
@@ -23,6 +23,7 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
   const [sel, setSel] = useState<number | null>(null);
   const [undo, setUndo] = useState<Round[]>([]);
   const [showCard, setShowCard] = useState(false);
+  const [gv, setGv] = useState(false);
   const hole = course.holes[hi];
   const hs = round.holes[hi];
   const pin = pinOf(hole, hs);
@@ -32,7 +33,7 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
     onRound({ ...round, holes: round.holes.map((h, i) => (i === hi ? { ...h, ...patch } : h)) });
   };
   const setShots = (shots: Shot[], extra: Partial<HoleScore> = {}) => save({ shots, ...extra });
-  const go = (i: number) => { setHi(i); setSel(null); };
+  const go = (i: number) => { setHi(i); setSel(null); setGv(false); };
 
   // where the last full shot finished: green landing spot, or the pin if it was holed from off the green
   const endPos: LL = hs.putts ? hs.greenPos ?? pin : pin;
@@ -81,9 +82,19 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
     <div className="play replay">
       <HoleMap course={course} hole={hole} ball={endPos} target={endPos} pin={pin} shots={hs.shots} labels={labels}
         showHazards={settings.showHazards} gpsActive={false} imagery={settings.imagery?.[course.id] ?? DEFAULT_IMAGERY}
-        onBall={() => {}} onTarget={() => {}} onPin={(p) => save({ pin: p, ...(hs.greenPos && hs.putts ? { firstPuttFt: Math.max(1, Math.round(distYd(hs.greenPos, p) * 3)) } : {}) })}
-        onTap={(p) => { if (sel != null) moveShot(sel, p); else if (hs.putts) moveGreenPos(p); }}
-        replay={{ selected: sel, onShotMove: moveShot, onShotPick: setSel }} />
+        onBall={(p) => { if (gv && hs.putts) moveGreenPos(p); }} onTarget={() => {}} onPin={(p) => save({ pin: p, ...(hs.greenPos && hs.putts ? { firstPuttFt: Math.max(1, Math.round(distYd(hs.greenPos, p) * 3)) } : {}) })}
+        onTap={(p) => { if (sel != null && !gv) moveShot(sel, p); else if (hs.putts) moveGreenPos(p); }}
+        replay={{ selected: sel, onShotMove: moveShot, onShotPick: setSel }}
+        greenView={gv ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} />
+      {gv && (() => {
+        const z = pinZone(hs.shots[hs.shots.length - 1]?.pos ?? hole.tee, pin, hole.greenPoly);
+        return (
+          <aside className="gv-panel" aria-label="Green details" style={{ top: 'calc(env(safe-area-inset-top) + 140px)' }}>
+            {hs.putts ? <><span>1st putt</span><b className="big">{hs.firstPuttFt ?? '–'} ft</b><span>{hs.putts} putt{hs.putts > 1 ? 's' : ''}</span></> : <span>no putts</span>}
+            <span>pin</span><b style={{ textTransform: 'capitalize' }}>{z.depth === 'middle' && z.side === 'center' ? 'Center' : `${z.depth} ${z.side}`}</b>
+          </aside>
+        );
+      })()}
 
       <header className="play-top">
         <button className="icon-btn" onClick={onBack} aria-label="Back to round">‹</button>
@@ -102,7 +113,7 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
         })}
       </div>
 
-      <div className="replay-hint">{sel != null ? `Drag shot ${sel + 1} or tap the map to move it` : hs.putts ? 'Tap a numbered shot to edit it · tap the map to set where you reached the green · drag ⛳ to move the pin' : 'Tap a numbered shot to edit it · drag ⛳ to move the pin'}</div>
+      <div className="replay-hint">{gv ? (hs.putts ? 'Tap or drag the ball to where your first putt started · drag ⛳ to move the pin' : 'Drag ⛳ to move the pin') : sel != null ? `Drag shot ${sel + 1} or tap the map to move it` : hs.putts ? 'Tap a numbered shot to edit it · tap the map to set where you reached the green · drag ⛳ to move the pin' : 'Tap a numbered shot to edit it · drag ⛳ to move the pin'}</div>
 
       <section className="sheet replay-sheet"><div className="sheet-body">
         {showCard ? (<>
@@ -132,6 +143,7 @@ export default function ReplayView({ course, round, settings, onRound, onBack }:
             <h2>Hole {hole.number} · <span className={score != null ? scoreCls(score - hole.par) : ''}>{score ?? '–'}</span> {sgList.length > 0 && <span className={`sg ${totalHole >= 0 ? 'pos' : 'neg'}`}>{sg2(totalHole)}</span>}</h2>
             <div className="row">
               <button className="btn sm" disabled={!undo.length} onClick={() => { onRound(undo[undo.length - 1]); setUndo(undo.slice(0, -1)); setSel(null); }}>Undo</button>
+              <button className={`btn sm ${gv ? 'on' : ''}`} onClick={() => { setGv(!gv); setSel(null); }}>{gv ? 'Hole' : 'Green'}</button>
               <button className="btn sm" onClick={() => setShowCard(true)}>Card</button>
             </div>
           </div>

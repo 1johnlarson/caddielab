@@ -3,7 +3,7 @@ import HoleMap, { type MapLabel } from '../components/HoleMap';
 import Scorecard from '../components/Scorecard';
 import type { Club, Course, HoleScore, Lie, LL, Penalty, Round, Settings, Shot } from '../lib/types';
 import { CLUBS, PENALTY_INFO } from '../lib/types';
-import { bearing, destination, distYd, fmtDist, frontBack, pointInPoly, uid } from '../lib/geo';
+import { bearing, destination, distYd, fmtDist, frontBack, pinZone, pointInPoly, uid } from '../lib/geo';
 import { fetchElevations, fetchWeather, playsLike, weatherLabel } from '../lib/weather';
 import { expectedAt, holeSG, pinOf, roundStats, SG_CATS, SG_LABEL, strokesSoFar } from '../lib/sg';
 import { DEFAULT_IMAGERY, findCaptures, imageryLabel, type Capture, type ImagerySpec } from '../lib/imagery';
@@ -49,12 +49,14 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   const [panel, setPanel] = useState<'shots' | 'putt' | 'card' | 'pen' | 'img' | null>('shots');
   const [hint, setHint] = useState<string | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null);
+  const [greenView, setGreenView] = useState(false);
 
   // reset per hole
   useEffect(() => {
     const b = lastBall(round.holes[hi]);
     setBall(b); setTarget(defaultTarget(b)); setLieOverride(null); setClubOverride(null);
     setPanel(round.holes[hi].putts != null && !round.holes[hi].holed ? 'putt' : 'shots'); setHint(null);
+    setGreenView(round.holes[hi].putts != null && !round.holes[hi].holed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hi]);
 
@@ -167,7 +169,7 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   const goGreen = () => {
     const ft = Math.max(1, Math.round(distYd(ball, pin) * 3));
     setHole({ putts: hs.putts ?? 2, firstPuttFt: hs.firstPuttFt ?? (ft < 150 ? ft : 20), greenPos: ball });
-    setPanel('putt');
+    setPanel('putt'); setGreenView(true);
   };
   const holeOut = (chipIn = false) => {
     setHole(chipIn ? { holed: true, putts: 0, firstPuttFt: null } : { holed: true, putts: hs.putts ?? 0 });
@@ -177,7 +179,13 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
   const updateShot = (id: string, patch: Partial<Shot>) => setHole({ shots: hs.shots.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
   const deleteShot = (id: string) => { setHole({ shots: hs.shots.filter((s) => s.id !== id), holed: false }); setEditShot(null); };
 
+  // in the green close-up, moving the ball marks where the first putt starts
+  const moveBall = (p: LL) => {
+    setBall(p);
+    if (greenView && hs.putts != null && !hs.holed) setHole({ greenPos: p, firstPuttFt: Math.max(1, Math.round(distYd(p, pin) * 3)) });
+  };
   const onTap = (p: LL) => {
+    if (greenView) { moveBall(p); return; }
     if (tapMode === 'ball') { setBall(p); setTapMode('target'); setHint(null); setTarget(defaultTarget(p)); }
     else setTarget(p);
   };
@@ -202,7 +210,8 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
     <div className="play">
       <HoleMap course={course} hole={hole} ball={ball} target={target} pin={pin} shots={hs.shots} labels={labels}
         showHazards={settings.showHazards} gpsActive={gps} imagery={imagery}
-        onBall={setBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap} />
+        onBall={moveBall} onTarget={setTarget} onPin={(p) => setHole({ pin: p })} onTap={onTap}
+        greenView={greenView ? { from: hs.shots[hs.shots.length - 1]?.pos ?? hole.tee } : null} />
 
       {/* top bar */}
       <header className="play-top">
@@ -230,14 +239,27 @@ export default function PlayView({ course, round, settings, clubDist, onRound, o
         </button>
         <button className={`chip ${gps ? 'on' : ''}`} onClick={() => setGps(!gps)}>◎ GPS {gps ? 'on' : 'off'}</button>
         <button className={`chip ${panel === 'img' ? 'on' : ''}`} onClick={() => setPanel(panel === 'img' ? 'shots' : 'img')}>🛰 {imageryLabel(imagery)}</button>
+        <button className={`chip ${greenView ? 'on' : ''}`} onClick={() => setGreenView(!greenView)}>⛳ Green{greenView ? ' · back to hole' : ''}</button>
         <button className={`chip ${tapMode === 'ball' ? 'on warn' : ''}`} onClick={() => setTapMode(tapMode === 'ball' ? 'target' : 'ball')}>
           Tap: {tapMode === 'ball' ? 'ball' : 'target'}
         </button>
       </div>
       {(hint || gpsErr) && <div className="hint">{gpsErr ? `GPS: ${gpsErr}` : hint}</div>}
 
+      {greenView && (() => {
+        const z = pinZone(hs.shots[hs.shots.length - 1]?.pos ?? hole.tee, pin, hole.greenPoly);
+        const ft = Math.round(distYd(ball, pin) * 3);
+        return (
+          <aside className="gv-panel" aria-label="Green details">
+            <span>to pin</span><b className="big">{ft} ft</b>
+            <span>pin</span><b style={{ textTransform: 'capitalize' }}>{z.depth === 'middle' && z.side === 'center' ? 'Center' : `${z.depth} ${z.side}`}</b>
+            {hole.greenPoly && <><span>{Math.round(z.onYd)} on · {Math.round(z.deep)} deep</span><span>{Math.round(z.leftYd)} L · {Math.round(z.rightYd)} R (yd)</span></>}
+            <span className="tour">tour avg {expectedAt('green', ft / 3).toFixed(2)} putts</span>
+          </aside>
+        );
+      })()}
       {/* green yardages */}
-      <aside className="fcb">
+      <aside className="fcb" hidden={greenView}>
         {lie === 'green' ? (
           <div className="fcb-r big"><span>to pin</span><b>{Math.round(distYd(ball, pin) * 3)}<small> ft</small></b></div>
         ) : (<>

@@ -60,3 +60,29 @@ export function frontBack(from: LL, pin: LL, poly?: LL[]): { front: number; cent
 export const fmtDist = (yd: number, units: 'yd' | 'm') => Math.round(units === 'm' ? yd / M_TO_YD : yd);
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+/**
+ * Where the pin sits on the green, seen from `from` (usually the approach spot).
+ * Depth splits the green into front/middle/back thirds along the line of play; side into left/center/right.
+ */
+export function pinZone(from: LL, pin: LL, poly?: LL[]) {
+  const fb = frontBack(from, pin, poly);
+  const deep = Math.max(1, fb.back - fb.front);
+  const onYd = fb.center - fb.front;
+  const b = rad(bearing(from, pin));
+  let lo = -10, hi = 10;
+  if (poly && poly.length >= 3) {
+    lo = Infinity; hi = -Infinity;
+    for (const v of poly) {
+      const d = distYd(pin, v), t = rad(bearing(pin, v));
+      const cross = d * Math.sin(t - b); // + = right of the line of play
+      lo = Math.min(lo, cross); hi = Math.max(hi, cross);
+    }
+  }
+  const dF = onYd / deep, sF = (0 - lo) / Math.max(1, hi - lo);
+  return {
+    depth: (dF < 1 / 3 ? 'front' : dF > 2 / 3 ? 'back' : 'middle') as 'front' | 'middle' | 'back',
+    side: (sF < 1 / 3 ? 'left' : sF > 2 / 3 ? 'right' : 'center') as 'left' | 'center' | 'right',
+    onYd, deep, wide: hi - lo, leftYd: -lo, rightYd: hi,
+  };
+}

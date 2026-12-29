@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from '../lib/leaflet';
 import type { Course, Hole, LL, Shot } from '../lib/types';
-import { bearing } from '../lib/geo';
+import { bearing, destination, distYd, frontBack } from '../lib/geo';
 import { imageryLayer, type ImagerySpec } from '../lib/imagery';
 
 export interface MapLabel { at: LL; html: string; cls?: string }
@@ -22,6 +22,8 @@ interface Props {
   onPin: (p: LL) => void;
   onTap: (p: LL) => void;
   /** Replay mode: shot markers are draggable, no aiming target or measuring line. */
+  /** Green close-up: frame the green with `from` at the bottom, draw distance rings round the pin. */
+  greenView?: { from: LL } | null;
   replay?: { selected: number | null; onShotMove: (i: number, p: LL) => void; onShotPick: (i: number) => void };
 }
 
@@ -34,7 +36,7 @@ const plain = (p: L.LatLng): LL => ({ lat: p.lat, lng: p.lng });
 export default function HoleMap(p: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
-  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
+  const layers = useRef<{ dyn: L.LayerGroup; feat: L.LayerGroup; gv: L.LayerGroup; ball?: L.Marker; target?: L.Marker; pin?: L.Marker } | null>(null);
   const tiles = useRef<L.TileLayer | null>(null);
   const cb = useRef(p);
   cb.current = p;
@@ -47,13 +49,14 @@ export default function HoleMap(p: Props) {
     } as L.MapOptions);
     const feat = L.layerGroup().addTo(m);
     const dyn = L.layerGroup().addTo(m);
+    const gv = L.layerGroup().addTo(m);
     const mk = (cls: string, html: string, size: number, z: number, cbName: 'onBall' | 'onTarget' | 'onPin') => {
       const k = L.marker([0, 0], { icon: icon(cls, html, size), draggable: true, zIndexOffset: z, autoPan: false }).addTo(m);
       k.on('drag', (e) => cb.current[cbName](plain((e.target as L.Marker).getLatLng())));
       return k;
     };
     layers.current = {
-      feat, dyn,
+      feat, dyn, gv,
       pin: mk('mk-pin', '⛳', 30, 300, 'onPin'),
       target: mk('mk-target', '', 34, 500, 'onTarget'),
       ball: mk('mk-ball', '', 20, 400, 'onBall'),
@@ -72,16 +75,63 @@ export default function HoleMap(p: Props) {
     tiles.current.bringToBack();
   }, [imgKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // frame + rotate per hole: tee at bottom, green at top
+  // frame + rotate per hole: tee at bottom, green at top (or the green close-up)
+  const gvOn = !!p.greenView;
   useEffect(() => {
     const m = map.current; if (!m) return;
+    const sheetH = p.replay ? m.getSize().y * 0.46 : Math.min(300, m.getSize().y * 0.36);
+    if (p.greenView) {
+      const from = distYd(p.greenView.from, p.pin) > 3 ? p.greenView.from : p.hole.tee;
+      (m as unknown as { setBearing: (d: number) => void }).setBearing(-bearing(from, p.pin));
+      // frame the green (or ~10 yd round the pin) in the clear window between the chips, side panel and sheet
+      // (computed by hand: fitBounds under rotation uses the unrotated box and zooms out too far)
+      const pts = (p.hole.greenPoly?.length ? p.hole.greenPoly : [0, 90, 180, 270].map((d) => destination(p.pin, d, 10))).concat(p.pin);
+      const up = bearing(from, p.pin);
+      let lo = Infinity, hi = -Infinity, l = Infinity, r = -Infinity;
+      for (const v of pts) { // extent along / across the line of play, in metres
+        const d = distYd(p.pin, v) / 1.0936, t = ((bearing(p.pin, v) - up) * Math.PI) / 180;
+        lo = Math.min(lo, d * Math.cos(t)); hi = Math.max(hi, d * Math.cos(t)); l = Math.min(l, d * Math.sin(t)); r = Math.max(r, d * Math.sin(t));
+      }
+      const sz = m.getSize(), win = { x0: 16, x1: sz.x - 110, y0: 105, y1: sz.y - sheetH - 10 };
+      const mpp = Math.max((r - l) / (win.x1 - win.x0), (hi - lo) / (win.y1 - win.y0)) * 1.1;
+      const z = Math.min(21, Math.log2((156543.03 * Math.cos((p.pin.lat * Math.PI) / 180)) / mpp));
+      const c = destination(destination(p.pin, up, (lo + hi) / 2), up + 90, (l + r) / 2); // middle of the green's extent
+      m.setView(ll(c), z, { animate: false });
+      m.panBy([sz.x / 2 - (win.x0 + win.x1) / 2, sz.y / 2 - (win.y0 + win.y1) / 2], { animate: false });
+      return;
+    }
     const b = bearing(p.hole.tee, p.hole.green);
     (m as unknown as { setBearing: (d: number) => void }).setBearing(-b);
     const pts = [p.hole.tee, p.hole.green, ...(p.hole.path ?? [])].map(ll);
     // keep the hole inside the visible window: header/chips on top, yardage panel right, sheet below
-    const sheet = p.replay ? m.getSize().y * 0.46 : Math.min(300, m.getSize().y * 0.36);
-    m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, p.replay ? 150 : 120], paddingBottomRight: [p.replay ? 30 : 100, sheet + 24], animate: false, maxZoom: 19 });
-  }, [p.hole]);
+    m.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, p.replay ? 150 : 120], paddingBottomRight: [p.replay ? 30 : 100, sheetH + 24], animate: false, maxZoom: 19 });
+  }, [p.hole, gvOn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // green close-up overlay: rings at 5/10/20/30 ft, ball-to-pin putt line, front/back edges
+  useEffect(() => {
+    const g = layers.current?.gv; if (!g) return;
+    g.clearLayers();
+    if (!p.greenView) return;
+    const from = distYd(p.greenView.from, p.pin) > 3 ? p.greenView.from : p.hole.tee;
+    const up = bearing(from, p.pin);
+    const lab = (at: LL, html: string, cls = '') => L.marker(ll(at), { icon: L.divIcon({ className: '', html: `<div class="gv-label ${cls}">${html}</div>`, iconSize: [0, 0] }), interactive: false }).addTo(g);
+    for (const ft of [5, 10, 20, 30]) {
+      const r = ft * 0.3048;
+      L.circle(ll(p.pin), { radius: r, color: '#fff', weight: ft === 5 ? 1.5 : 1, opacity: 0.55, fill: false, dashArray: ft === 5 ? undefined : '3 5', interactive: false }).addTo(g);
+      lab(destination(p.pin, up + 35, r), `${ft}′`, 'ring');
+    }
+    if (p.hole.greenPoly) {
+      const fb = frontBack(from, p.pin, p.hole.greenPoly);
+      const fp = destination(from, up, fb.front / 1.0936), bp = destination(from, up, fb.back / 1.0936);
+      lab(fp, `Front · ${Math.round(fb.center - fb.front)} yd to pin`, 'edge');
+      lab(bp, `Back · ${Math.round(fb.back - fb.center)} yd behind`, 'edge');
+    }
+    const dFt = distYd(p.ball, p.pin) * 3;
+    if (dFt > 1 && dFt < 300) {
+      L.polyline([ll(p.ball), ll(p.pin)], { color: '#fff', weight: 2, dashArray: '2 6', interactive: false }).addTo(g);
+      lab({ lat: (p.ball.lat + p.pin.lat) / 2, lng: (p.ball.lng + p.pin.lng) / 2 }, `<b>${Math.round(dFt)} ft</b>`, 'putt');
+    }
+  }, [p.greenView?.from.lat, p.greenView?.from.lng, gvOn, p.ball, p.pin, p.hole]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // static course features
   useEffect(() => {
@@ -98,8 +148,9 @@ export default function HoleMap(p: Props) {
   useEffect(() => {
     const L_ = layers.current; if (!L_) return;
     L_.ball!.setLatLng(ll(p.ball)).setIcon(icon(p.gpsActive ? 'mk-ball gps' : 'mk-ball', '', 20));
-    L_.target!.setLatLng(ll(p.target)).setOpacity(p.replay ? 0 : 1);
-    if (p.replay) L_.target!.dragging?.disable(); else L_.target!.dragging?.enable();
+    const noTarget = !!p.replay || !!p.greenView;
+    L_.target!.setLatLng(ll(p.target)).setOpacity(noTarget ? 0 : 1);
+    if (noTarget) L_.target!.dragging?.disable(); else L_.target!.dragging?.enable();
     L_.pin!.setLatLng(ll(p.pin));
     const g = L_.dyn; g.clearLayers();
     // shot tracers
@@ -119,9 +170,9 @@ export default function HoleMap(p: Props) {
       } else L.marker(ll(s.pos), { icon: icon('mk-shot', String(i + 1), 20), interactive: false }).addTo(g);
     }
     // measuring lines
-    if (!p.replay) L.polyline([ll(p.ball), ll(p.target), ll(p.pin)], { color: '#fff', weight: 2, opacity: 0.9, interactive: false }).addTo(g);
-    p.labels.forEach((lb) => L.marker(ll(lb.at), { icon: L.divIcon({ className: '', html: `<div class="dist-label ${lb.cls ?? ''}">${lb.html}</div>`, iconSize: [0, 0] }), interactive: false }).addTo(g));
-  }, [p.ball, p.target, p.pin, p.shots, p.labels, p.gpsActive, p.replay?.selected, !!p.replay]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!p.replay && !p.greenView) L.polyline([ll(p.ball), ll(p.target), ll(p.pin)], { color: '#fff', weight: 2, opacity: 0.9, interactive: false }).addTo(g);
+    if (!p.greenView) p.labels.forEach((lb) => L.marker(ll(lb.at), { icon: L.divIcon({ className: '', html: `<div class="dist-label ${lb.cls ?? ''}">${lb.html}</div>`, iconSize: [0, 0] }), interactive: false }).addTo(g));
+  }, [p.ball, p.target, p.pin, p.shots, p.labels, p.gpsActive, p.replay?.selected, !!p.replay, gvOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={el} className="hole-map" />;
 }
