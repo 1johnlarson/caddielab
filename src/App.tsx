@@ -60,6 +60,7 @@ export default function App() {
       <PlayView key={active.id} course={activeCourse} round={active} settings={data.settings} clubDist={clubDist} patterns={patterns}
         onRound={upsertRound} onSettings={setSettings}
         onExit={() => setTab('player')}
+        onDelete={() => { setData((d) => ({ ...d, rounds: d.rounds.filter((x) => x.id !== active.id), activeRoundId: null })); setTab('activity'); }}
         onFinish={() => { upsertRound({ ...active, finished: true }); setData((d) => ({ ...d, activeRoundId: null })); setViewRound(active.id); setTab('activity'); }} />
     );
   }

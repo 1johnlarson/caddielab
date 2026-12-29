@@ -21,6 +21,7 @@ interface Props {
   onSettings: (s: Settings) => void;
   onExit: () => void;
   onFinish: () => void;
+  onDelete: () => void;
 }
 
 const LIES: Lie[] = ['tee', 'fairway', 'rough', 'sand', 'recovery', 'green'];
@@ -28,7 +29,7 @@ const mid = (a: LL, b: LL): LL => ({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.l
 const sgFmt = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
 const toParFmt = (v: number) => (v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`);
 
-export default function PlayView({ course, round, settings, clubDist, patterns, onRound, onSettings, onExit, onFinish }: Props) {
+export default function PlayView({ course, round, settings, clubDist, patterns, onRound, onSettings, onExit, onFinish, onDelete }: Props) {
   const firstOpen = Math.max(0, round.holes.findIndex((h) => !h.holed && h.manualScore == null));
   const [hi, setHi] = useState(firstOpen);
   const hole = course.holes[hi];
@@ -49,7 +50,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   const [tapMode, setTapMode] = useState<'target' | 'ball'>('target');
   const [lieOverride, setLieOverride] = useState<Lie | null>(null);
   const [clubOverride, setClubOverride] = useState<Club | null>(null);
-  const [panel, setPanel] = useState<'shots' | 'putt' | 'card' | 'pen' | 'img' | null>('shots');
+  const [panel, setPanel] = useState<'shots' | 'putt' | 'card' | 'pen' | 'img' | 'menu' | 'club' | 'lie' | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [editShot, setEditShot] = useState<string | null>(null);
   const [greenView, setGreenView] = useState(false);
@@ -59,7 +60,7 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
   useEffect(() => {
     const b = lastBall(round.holes[hi]);
     setBall(b); setTarget(defaultTarget(b)); setLieOverride(null); setClubOverride(null);
-    setPanel(round.holes[hi].putts != null && !round.holes[hi].holed ? 'putt' : 'shots'); setHint(null);
+    setPanel(null); setHint(null);
     setGreenView(round.holes[hi].putts != null && !round.holes[hi].holed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hi]);
@@ -177,12 +178,12 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
     } else {
       setTapMode('ball'); setHint(`${PENALTY_INFO[pen].label}: +1 stroke. Tap your drop spot`);
     }
-    setPanel('shots');
+    setPanel(null);
   };
   const goGreen = () => {
     const ft = Math.max(1, Math.round(distYd(ball, pin) * 3));
     setHole({ putts: hs.putts ?? 2, firstPuttFt: hs.firstPuttFt ?? (ft < 150 ? ft : 20), greenPos: ball });
-    setPanel('putt'); setGreenView(true);
+    setPanel(null); setGreenView(true);
   };
   const holeOut = (chipIn = false) => {
     setHole(chipIn ? { holed: true, putts: 0, firstPuttFt: null } : { holed: true, putts: hs.putts ?? 0 });
@@ -238,38 +239,36 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
         </aside>
       )}
 
-      {/* top bar */}
-      <header className="play-top">
-        <button className="icon-btn" onClick={onExit} aria-label="Exit">‹</button>
-        <button className="icon-btn" disabled={hi === 0} onClick={() => setHi(hi - 1)} aria-label="Previous hole">◀</button>
-        <div className="hole-id">
-          <div className="hole-num">Hole {hole.number}</div>
-          <div className="hole-meta">Par {hole.par} · {fmtDist(distYd(hole.tee, hole.green), u)} {u}{hole.handicap ? ` · HCP ${hole.handicap}` : ''}</div>
+      {/* top bar: menu · hole switcher · score */}
+      <header className="pv-top">
+        <button className="pv-round" onClick={() => setPanel(panel === 'menu' ? null : 'menu')} aria-label="Round menu">☰</button>
+        <div className="pv-hole">
+          <button className="pv-arrow" disabled={hi === 0} onClick={() => setHi(hi - 1)} aria-label="Previous hole">‹</button>
+          <button className="pv-title" onClick={() => setPanel(panel === 'card' ? null : 'card')} aria-label="Scorecard and hole list">
+            <b>Hole {hole.number}</b>
+            <span>Par {hole.par} · {fmtDist(distYd(hole.tee, hole.green), u)} {u}{hole.handicap ? ` · Hcp ${hole.handicap}` : ''}</span>
+          </button>
+          <button className="pv-arrow" disabled={hi === course.holes.length - 1} onClick={() => setHi(hi + 1)} aria-label="Next hole">›</button>
         </div>
-        <button className="icon-btn" disabled={hi === course.holes.length - 1} onClick={() => setHi(hi + 1)} aria-label="Next hole">▶</button>
-        <div className="topar" title="Score to par">
-          <div className="topar-v">{rs.holesPlayed ? toParFmt(rs.toPar) : '–'}</div>
-          <div className="topar-l">thru {rs.holesPlayed}</div>
-          {(rs.trackedHoles > 0 || sgList.length > 0) && <div className={`topar-sg ${roundSg >= 0 ? 'pos' : 'neg'}`}>SG {sgFmt(roundSg)}</div>}
+        <div className="pv-score" title="Score to par">
+          <b className={rs.toPar > 0 ? 'over' : rs.toPar < 0 ? 'under' : ''}>{rs.holesPlayed ? toParFmt(rs.toPar) : 'E'}</b>
+          <span>{rs.holesPlayed ? `thru ${rs.holesPlayed}` : 'start'}</span>
+          {(rs.trackedHoles > 0 || sgList.length > 0) && <em className={roundSg >= 0 ? 'pos' : 'neg'}>SG {sgFmt(roundSg)}</em>}
         </div>
       </header>
 
-      {/* weather + toggles */}
-      <div className="chips-row">
-        <button className={`chip ${settings.weatherAdj ? 'on' : ''}`} onClick={() => onSettings({ ...settings, weatherAdj: !settings.weatherAdj })} title="Apply wind & temperature to plays-like">
-          {wx ? <><span className="wind-arrow" style={{ transform: `rotate(${windRel}deg)` }}>↑</span> {Math.round(wx.windMph)} mph · {Math.round(wx.tempF)}°F</> : wxErr ? 'Weather n/a' : 'Weather…'}
+      {/* left tool rail */}
+      <nav className="pv-rail" aria-label="Map tools">
+        <button className={`rail-btn ${settings.weatherAdj ? 'on' : ''}`} onClick={() => onSettings({ ...settings, weatherAdj: !settings.weatherAdj })} title="Use wind and temperature in plays-like">
+          {wx ? <><span className="wind-arrow" style={{ transform: `rotate(${windRel}deg)` }}>↑</span><small>{Math.round(wx.windMph)}</small></> : <><span>≋</span><small>{wxErr ? 'n/a' : '…'}</small></>}
         </button>
-        <button className={`chip ${settings.elevation ? 'on' : ''}`} onClick={() => onSettings({ ...settings, elevation: !settings.elevation })}>
-          ⛰ Elev {settings.elevation ? (elev ? `${plPin.dropFt >= 0 ? '+' : ''}${Math.round(plPin.dropFt)} ft` : elevErr ? 'n/a' : '…') : 'off'}
+        <button className={`rail-btn ${settings.elevation ? 'on' : ''}`} onClick={() => onSettings({ ...settings, elevation: !settings.elevation })} title="Use elevation in plays-like">
+          <span>⛰</span><small>{settings.elevation ? (elev ? `${plPin.dropFt >= 0 ? '+' : ''}${Math.round(plPin.dropFt)}′` : elevErr ? 'n/a' : '…') : 'off'}</small>
         </button>
-        <button className={`chip ${gps ? 'on' : ''}`} onClick={() => setGps(!gps)}>◎ GPS {gps ? 'on' : 'off'}</button>
-        <button className={`chip ${panel === 'img' ? 'on' : ''}`} onClick={() => setPanel(panel === 'img' ? 'shots' : 'img')}>🛰 {imageryLabel(imagery)}</button>
-        <button className={`chip ${sgMode !== 'off' ? 'on' : ''}`} onClick={() => setSgMode(sgMode === 'off' ? 'aim' : 'off')}>◐ SG map</button>
-        <button className={`chip ${greenView ? 'on' : ''}`} onClick={() => setGreenView(!greenView)}>⛳ Green{greenView ? ' · back to hole' : ''}</button>
-        <button className={`chip ${tapMode === 'ball' ? 'on warn' : ''}`} onClick={() => setTapMode(tapMode === 'ball' ? 'target' : 'ball')}>
-          Tap: {tapMode === 'ball' ? 'ball' : 'target'}
-        </button>
-      </div>
+        <button className={`rail-btn ${sgMode !== 'off' ? 'on' : ''}`} onClick={() => setSgMode(sgMode === 'off' ? 'aim' : 'off')} title="Strokes-gained map"><span>◐</span><small>SG</small></button>
+        <button className={`rail-btn ${greenView ? 'on' : ''}`} onClick={() => setGreenView(!greenView)} title="Green close-up"><span>⛳</span><small>green</small></button>
+        <button className={`rail-btn ${gps ? 'on' : ''}`} onClick={() => setGps(!gps)} title="Follow my GPS position"><span>◎</span><small>GPS</small></button>
+      </nav>
       {(hint || gpsErr) && <div className="hint">{gpsErr ? `GPS: ${gpsErr}` : hint}</div>}
 
       {greenView && (() => {
@@ -284,65 +283,89 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
           </aside>
         );
       })()}
-      {/* green yardages */}
-      <aside className="fcb" hidden={greenView}>
+
+      {/* distances */}
+      <aside className="pv-dist" hidden={greenView} aria-label="Distances to the green">
         {lie === 'green' ? (
-          <div className="fcb-r big"><span>to pin</span><b>{Math.round(distYd(ball, pin) * 3)}<small> ft</small></b></div>
+          <div className="d-c"><b>{Math.round(distYd(ball, pin) * 3)}</b><span>ft to pin</span></div>
         ) : (<>
-          <div className="fcb-r"><span>B</span><b>{fmtDist(fb.back, u)}</b></div>
-          <div className="fcb-r big"><span>C</span><b>{fmtDist(fb.center, u)}</b></div>
-          <div className="fcb-r"><span>F</span><b>{fb.front > 0 ? fmtDist(fb.front, u) : '–'}</b></div>
+          <div className="d-fb"><span>Back</span><b>{fmtDist(fb.back, u)}</b></div>
+          <div className="d-c"><b>{fmtDist(fb.center, u)}</b><span>{adjusted ? <>plays <em>{fmtDist(plPin.total, u)}</em></> : `${u} to pin`}</span></div>
+          <div className="d-fb"><span>Front</span><b>{fb.front > 0 ? fmtDist(fb.front, u) : '–'}</b></div>
         </>)}
-        {adjusted && (
-          <div className="fcb-pl" title="Plays-like breakdown (rules of thumb)">
-            <div>plays <b>{fmtDist(plPin.total, u)}</b></div>
-            {settings.elevation && elev && <div>elev {plPin.elev >= 0 ? '+' : ''}{plPin.elev.toFixed(0)}</div>}
-            {settings.weatherAdj && wx && <div>wind {plPin.wind >= 0 ? '+' : ''}{plPin.wind.toFixed(0)}</div>}
-            {settings.weatherAdj && wx && <div>temp {plPin.temp >= 0 ? '+' : ''}{plPin.temp.toFixed(0)}</div>}
-          </div>
+        {adjusted && lie !== 'green' && (
+          <div className="d-pl">{settings.elevation && elev && <span>elev {plPin.elev >= 0 ? '+' : ''}{plPin.elev.toFixed(0)}</span>}{settings.weatherAdj && wx && <span>wind {plPin.wind >= 0 ? '+' : ''}{plPin.wind.toFixed(0)}</span>}{settings.weatherAdj && wx && Math.abs(plPin.temp) >= 1 && <span>temp {plPin.temp >= 0 ? '+' : ''}{plPin.temp.toFixed(0)}</span>}</div>
         )}
-        <div className="fcb-club">{lie === 'green' ? <>on green<br /><b>putt</b></> : <>to target<br /><b>{suggested}</b></>}</div>
-        <div className="fcb-club" title="Tour players average this many strokes to hole out from the ball's spot and lie">tour avg<br /><b>{expHere.toFixed(2)}</b></div>
       </aside>
 
-      {/* bottom sheet */}
-      <section className="sheet">
-        {live && lastShot && (
-          <div className={`live-sg ${live.sg >= 0 ? 'pos' : 'neg'}`}>
-            <div><span className="mute">Shot {hs.shots.length} · {lastShot.club}{lastShot.penalty ? ' + penalty' : ''} → {live.endDesc}</span></div>
-            <b>{sgFmt(live.sg)}</b><span className="mute small">SG live</span>
+      {/* round menu */}
+      {panel === 'menu' && (
+        <div className="pv-modal" onClick={() => setPanel(null)}>
+          <div className="pv-menu" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Round menu">
+            <h2>{round.courseName}</h2>
+            <p className="mute small">{rs.holesPlayed} of {course.holes.length} holes scored{rs.holesPlayed ? ` · ${rs.score} (${toParFmt(rs.toPar)})` : ''}</p>
+            <button className="menu-row primary" onClick={() => {
+              const open = course.holes.length - rs.holesPlayed;
+              if (!open || confirm(`${open} hole${open > 1 ? 's have' : ' has'} no score. Finish the round anyway?`)) onFinish();
+            }}><b>End round</b><span>Save it and see your round analytics</span></button>
+            <button className="menu-row" onClick={onExit}><b>Pause round</b><span>Leave the course screen; resume any time</span></button>
+            <button className="menu-row" onClick={() => setPanel('img')}><b>Map imagery</b><span>{imageryLabel(imagery)}</span></button>
+            <button className="menu-row" onClick={() => { setTapMode(tapMode === 'ball' ? 'target' : 'ball'); setPanel(null); }}><b>Map tap moves: {tapMode === 'ball' ? 'ball' : 'target'}</b><span>Switch to {tapMode === 'ball' ? 'target' : 'ball'}</span></button>
+            <label className="menu-row check"><input type="checkbox" checked={settings.showHazards} onChange={(e) => onSettings({ ...settings, showHazards: e.target.checked })} /><b>Show fairway, bunker and water outlines</b></label>
+            <button className="menu-row danger" onClick={() => { if (confirm('Delete this round? Its scores and shots cannot be recovered.')) onDelete(); }}><b>Delete round</b><span>Discard it completely</span></button>
+            <button className="btn" onClick={() => setPanel(null)}>Close</button>
+          </div>
+        </div>
+      )}
+
+      {/* bottom dock */}
+      <section className={`pv-dock ${panel && panel !== 'menu' ? 'open' : ''}`}>
+        <button className="dock-grip" onClick={() => setPanel(panel && panel !== 'menu' ? null : 'shots')} aria-label={panel ? 'Collapse' : 'Show shots, putting and scorecard'}><i /></button>
+        <div className="dock-status">
+          {live && lastShot ? (
+            <span>Shot {hs.shots.length} · {lastShot.club}{lastShot.penalty ? ' +pen' : ''} → {live.endDesc} <b className={live.sg >= 0 ? 'pos' : 'neg'}>{sgFmt(live.sg)}</b></span>
+          ) : hs.holed ? <span>Hole complete</span> : <span>{hs.shots.length ? `Shot ${hs.shots.length + 1} · ${lie}` : `Tee shot · par ${hole.par}`} · tour avg {expHere.toFixed(2)}</span>}
+          <span className="dock-strokes">{hs.holed ? 'Score' : 'Strokes'} <b>{strokes}</b>{sgList.length > 0 && <em className={holeSgTotal >= 0 ? 'pos' : 'neg'}> {sgFmt(holeSgTotal)}</em>}</span>
+        </div>
+
+        {hs.holed ? (
+          <div className="dock-actions">
+            <button className="btn" onClick={() => setPanel('shots')}>Edit hole</button>
+            {hi < course.holes.length - 1
+              ? <button className="btn primary dock-main" onClick={() => setHi(hi + 1)}>Next hole ›</button>
+              : <button className="btn primary dock-main" onClick={() => setPanel('menu')}>End round</button>}
+          </div>
+        ) : hs.putts != null || lie === 'green' ? (
+          <div className="dock-actions">
+            <div className="dock-putts" role="group" aria-label="Putts">
+              <small>Putts</small>{[1, 2, 3, 4].map((n) => <button key={n} className={hs.putts === n ? 'sel' : ''} onClick={() => setHole({ putts: n, ...(hs.firstPuttFt == null ? { firstPuttFt: Math.max(1, Math.round(distYd(ball, pin) * 3)), greenPos: ball } : {}) })}>{n}</button>)}
+            </div>
+            <button className="btn primary dock-main" disabled={hs.putts == null || !hs.shots.length} onClick={() => holeOut()}>Hole out</button>
+          </div>
+        ) : (
+          <div className="dock-actions">
+            <button className={`dock-pick ${panel === 'club' ? 'on' : ''}`} onClick={() => setPanel(panel === 'club' ? null : 'club')}><small>Club</small><b>{club}</b></button>
+            <button className={`dock-pick ${panel === 'lie' ? 'on' : ''}`} onClick={() => setPanel(panel === 'lie' ? null : 'lie')}><small>Lie</small><b>{lie}</b></button>
+            <button className="btn primary dock-main" onClick={hit}>Hit shot</button>
+            <button className={`dock-more ${onGreen ? 'hot' : ''}`} disabled={!hs.shots.length} onClick={goGreen} title="Ball is on the green">On<br />green</button>
           </div>
         )}
 
-        <nav className="sheet-tabs">
-          <button className={panel === 'shots' ? 'on' : ''} onClick={() => setPanel('shots')}>Shots ({strokes})</button>
-          <button className={panel === 'putt' ? 'on' : ''} onClick={() => setPanel('putt')}>Putting</button>
-          <button className={panel === 'card' ? 'on' : ''} onClick={() => setPanel(panel === 'card' ? 'shots' : 'card')}>Scorecard</button>
-          <button className="collapse" onClick={() => setPanel(panel ? null : 'shots')}>{panel ? '▾' : '▴'}</button>
-        </nav>
+        {panel === 'club' && <div className="pick-row dock-pickrow">{CLUBS.map((c) => <button key={c} className={`pill ${club === c ? 'sel' : ''} ${c === suggested ? 'sug' : ''}`} onClick={() => { setClubOverride(c); setPanel(null); }}>{c}</button>)}</div>}
+        {panel === 'lie' && <div className="pick-row dock-pickrow">{LIES.map((l) => <button key={l} className={`pill lie ${lie === l ? 'sel' : ''}`} onClick={() => { setLieOverride(l); setPanel(null); }}>{l}</button>)}</div>}
+
+        {(panel === 'shots' || panel === 'putt' || panel === 'card' || panel === 'pen') && (
+          <nav className="sheet-tabs">
+            <button className={panel === 'shots' ? 'on' : ''} onClick={() => setPanel('shots')}>Shots</button>
+            <button className={panel === 'putt' ? 'on' : ''} onClick={() => setPanel('putt')}>Putting</button>
+            <button className={panel === 'pen' ? 'on' : ''} onClick={() => setPanel('pen')} disabled={!hs.shots.length}>Penalty</button>
+            <button className={panel === 'card' ? 'on' : ''} onClick={() => setPanel('card')}>Scorecard</button>
+          </nav>
+        )}
 
         {panel === 'shots' && (
           <div className="sheet-body">
-            {!hs.holed && (
-              <>
-                <div className="pick-row">
-                  {CLUBS.map((c) => (
-                    <button key={c} className={`pill ${club === c ? 'sel' : ''} ${c === suggested ? 'sug' : ''}`} onClick={() => setClubOverride(c)}>{c}</button>
-                  ))}
-                </div>
-                <div className="pick-row">
-                  {LIES.map((l) => (
-                    <button key={l} className={`pill lie ${lie === l ? 'sel' : ''}`} onClick={() => setLieOverride(l)}>{l}</button>
-                  ))}
-                </div>
-                <div className="act-row">
-                  <button className={`btn ${lie === 'green' ? '' : 'primary'}`} onClick={hit}>Hit {club} from {lie}</button>
-                  <button className="btn" disabled={!hs.shots.length} onClick={() => setPanel('pen')}>Penalty</button>
-                  <button className={`btn ${lie === 'green' ? 'primary' : onGreen ? 'accent' : ''}`} disabled={!hs.shots.length} onClick={goGreen}>{lie === 'green' ? 'Putt out' : 'On green'}</button>
-                  <button className="btn" disabled={!hs.shots.length} onClick={() => holeOut(true)} title="Holed from off the green">Holed</button>
-                </div>
-              </>
-            )}
+            {!hs.holed && hs.shots.length > 0 && <div className="act-row"><button className="btn sm" onClick={() => holeOut(true)}>Holed from off the green</button></div>}
             {hs.shots.length === 0 ? (
               <div className="quick">
                 <span>Not tracking shots? Quick score:</span>
@@ -450,9 +473,9 @@ export default function PlayView({ course, round, settings, clubDist, patterns, 
 
         {panel === 'card' && (
           <div className="sheet-body">
-            <Scorecard course={course} round={round} current={hi} onPick={(i) => { setHi(i); setPanel('shots'); }} />
+            <Scorecard course={course} round={round} current={hi} onPick={(i) => { setHi(i); setPanel(null); }} />
             <div className="act-row">
-              <button className="btn primary" onClick={onFinish}>Finish round &amp; view analytics</button>
+              <button className="btn primary" onClick={() => setPanel('menu')}>End round…</button>
             </div>
             {wx && <p className="mute small">{weatherLabel(wx.code)}, {Math.round(wx.tempF)}°F, wind {Math.round(wx.windMph)} mph (gusts {Math.round(wx.gustMph)}) from {Math.round(wx.windFromDeg)}°, {wx.humidity}% RH · Open-Meteo</p>}
           </div>

@@ -29,6 +29,11 @@ Easiest: `npm run build` and host `dist/` on any static HTTPS host, or use a tun
 - Live per-shot and per-hole strokes gained; scorecard with birdie/bogey markings, FIR, GIR, penalties
 - Quick-score mode for holes you don't want to track shot by shot
 
+**In-round screen**
+- Full-screen map with a slim top bar (round menu · previous/next hole · score to par), a left tool rail (wind, elevation, SG map, green close-up, GPS) and a back/centre/front distance stack
+- One bottom dock: club · lie · **Hit shot** · On green; on the green it becomes putts 1–4 · Hole out; when the hole is done, Next hole. Swipe the grip up for the shot list, putting detail, penalties and scorecard
+- Round menu: **End round** (warns about unscored holes), Pause, map imagery, tap mode, outlines, **Delete round** (asks first)
+
 **Strokes-gained map ("◐ SG map")**
 - Shades the hole ahead by how good each spot is for your next shot: blue = better than your typical option from here, red = worse. ★ marks the best aim point in reach
 - *Aim* mode averages over **your miss pattern** for the club that reaches that spot, so a spot next to water scores worse as an aim point than as a landing spot. *Landing* mode shows each spot on its own. Two rings round the target show the pattern: the inner holds about 40% of shots, the outer about 86%
